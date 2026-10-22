@@ -11,6 +11,13 @@ Experiment flag: closure-creation-order
 2026.10.04
   - Initial version.
 
+2026.10.22
+  - Consider the variables declared by `for (var X in E) S` and
+    `for (var P in E) S` to be declared inside the loop, since each iteration
+    has a fresh copy of them.
+  - Don't apply a pattern for-in loop's conservative join to the variables
+    declared by its pattern ([language#4821][]).
+
 ## Summary
 
 This proposal allows a local variable to keep its type promotion inside a
@@ -30,6 +37,10 @@ proposal, flow analysis notices that the only assignment to `arg` happens
 before the closure is created, so the promotion is kept.
 
 This addresses [language#1536][].
+
+It also stops a pattern for-in loop's conservative join from applying to the
+variables declared by its pattern ([language#4821][]), since each iteration of
+the loop has fresh copies of them.
 
 [language#1536]: https://github.com/dart-lang/language/issues/1536
 
@@ -182,17 +193,14 @@ loop that can execute more than once. _For example, the initializer `D` of
 contained by the loop, but the cases are._
 
 A loop is not considered to contain the declaration of a variable that is
-declared in the loop's header. This includes the variables declared in `D` in
-`for (D; E; U) S`, and the variables declared by `for (var X in E) S` and
-`for (var P in E) S` (and the corresponding `final`, typed, `await for`, and
-collection element forms).
+declared in `D` in `for (D; E; U) S`.
 
 _This is conservative. At run time, each iteration of such a loop has a fresh
-copy of the variables declared in its header, so an assignment to one of them
-in a later iteration can't affect a closure created in an earlier iteration.
-But a more precise rule would be subtle. In `for (var v = ...; E; U) S`, the
-copy of `v` for the next iteration is created before `U` is executed, so `U`
-operates on the next iteration's copy. So a closure in `S` isn't affected by
+copy of the variables declared in `D`, so an assignment to one of them in a
+later iteration can't affect a closure created in an earlier iteration. But a
+more precise rule would be subtle. In `for (var v = ...; E; U) S`, the copy of
+`v` for the next iteration is created before `U` is executed, so `U` operates
+on the next iteration's copy. So a closure in `S` isn't affected by
 assignments in `U`, but a closure in `U` is affected by assignments in the
 next iteration's `E` and `S`._
 
@@ -200,6 +208,16 @@ TODO(paulberry): check with the language team whether to adopt the more
 precise rule before this feature ships. (Adopting it later would require
 another language-versioned change, because keeping more promotions can cause
 new errors; see [Impact](#impact).)
+
+In contrast, a loop is considered to contain the declarations of the variables
+declared by `for (var X in E) S` and `for (var P in E) S` (and the
+corresponding `final`, typed, `await for`, and collection element forms).
+_These variables are initialized at the start of each iteration, and each
+iteration has a fresh copy of them. Unlike in `for (D; E; U) S`, no part of
+the loop operates on the next iteration's copy. So in
+`for (var x in xs) { x = f(x); g = () => x; }`, the write `x = f(x)` in a later
+iteration can't affect a closure created in an earlier iteration, and so it
+isn't after the closure's creation point._
 
 ### Exclusive groups
 
@@ -299,6 +317,16 @@ Using the notation of [flow-analysis.md][]:
   `yield*` statement, the flow model `M` is replaced by `conservativeJoin(M,
   readIn(C) ∩ writtenAfter(C), [])`. _Today, `assignedAnywhere` is used in
   place of `writtenAfter(C)`._
+- On entry to the body of a pattern for-in loop `for (var P in E) S` (and the
+  corresponding `final`, `await for`, and collection element forms), the
+  loop's conservative join is not applied to the variables declared by `P`.
+  _The conservative join is already applied this way for the variable
+  declared by `for (var X in E) S`. Today, if a variable declared by `P` is
+  assigned anywhere in the loop, any promotion it gets from matching `P` is
+  discarded on entry to the loop body; and if it's assigned inside a closure,
+  it's also write captured from the start of the loop body, so it can't be
+  promoted anywhere in the loop, even before the closure is created. See
+  [language#4821][] and [pattern for-in loops](#pattern-for-in-loops)._
 
 All other rules are unchanged.
 
@@ -374,6 +402,52 @@ void f(List<int?> values, List<void Function()> callbacks) {
   }
 }
 ```
+
+### Pattern for-in loops
+
+The example from [language#4821][]:
+
+```dart
+void patternForIn(List<List<Object?>> xs) {
+  for (var [x] in xs) {
+    if (x is int) {
+      x.isEven; // Error today, OK under this proposal.
+    }
+    () {
+      x = null;
+    };
+  }
+}
+```
+
+Today, because the closure assigns `x`, `x` is write captured from the start
+of the loop body, so it can't be promoted even before the closure is created.
+Under this proposal, the loop's conservative join isn't applied to `x`, just as
+it isn't applied to the variable of an ordinary for-in loop
+(`for (var x in xs)`). This is sound because each iteration has a fresh copy of
+`x`. The closure from an earlier iteration can only assign that iteration's
+copy.
+
+`x` is still write captured after the closure, so it can't be promoted between
+the closure's creation point and the end of the iteration.
+
+The change also affects pattern variables that are assigned directly in the
+loop body, without a closure:
+
+```dart
+void patternForInWrite(List<List<int>> xs) {
+  for (var [int? x] in xs) {
+    x.isEven; // Error today, OK under this proposal.
+    x = null;
+  }
+}
+```
+
+Matching the pattern promotes `x` to `int`. Today, because `x` is assigned in
+the loop, the loop's conservative join discards that promotion on entry to the
+loop body. Under this proposal, the promotion is kept until `x` is assigned.
+
+[language#4821]: https://github.com/dart-lang/language/issues/4821
 
 ### Mutually exclusive branches
 
@@ -586,6 +660,15 @@ cases, it can cause new errors:
 
 So it's language versioned: it applies only to libraries that have the feature
 enabled.
+
+The change to pattern for-in loops ([language#4821][]) has the same kind of
+impact: it keeps more promotions inside pattern for-in loops. _A related
+soundness bug in the analyzer and CFE, concerning whether the code after a
+pattern for-in loop is considered reachable when matching the pattern can't
+complete normally ([sdk#64689][]), was fixed separately, for all language
+versions, independently of this feature._
+
+[sdk#64689]: https://github.com/dart-lang/sdk/issues/64689
 
 In Google's internal codebase,
 TODO(paulberry): measurement `!` operators and casts become unnecessary, and
