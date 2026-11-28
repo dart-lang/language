@@ -84,8 +84,10 @@ notation combines propositions:
   of the finite map `m`.
 - `P -∗ Q` (*magic wand*): adding resources that satisfy `P` to the resources described by `P -∗ Q`
   gives resources that satisfy `Q`. It's separation logic's implication.
-- `⌜φ⌝` lifts an ordinary Lean proposition `φ` into Iris; it owns nothing. `emp` and `True` own
-  nothing either. `iprop(…)` marks a Lean term as an Iris proposition.
+- `⌜φ⌝` turns an ordinary Lean proposition `φ` (a `Prop`) into an Iris proposition (an
+  `IProp`). It holds exactly when `φ` is true, and requires no resources: relying on it uses up no
+  ownership, so it can be combined with anything else a proof owns. `emp` and `True` require no
+  resources either. `iprop(…)` marks a Lean term as an Iris proposition.
 - `ℓ ↦ c` (*points-to*): the heap cell at `ℓ` holds `c`, and the proof owns it, so it may read and
   write it. `ℓ ↦{.discard} c` is a read-only, shareable version, for cells that never change.
 
