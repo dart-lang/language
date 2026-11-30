@@ -1076,18 +1076,19 @@ signature *matches* an introductory signature if:
 
 *   For each corresponding pair of parameters:
 
-    *   Let the *expected parameter name* be the declared name of the parameter
-        of the first declaration in the augmentation chain (including the
-        introductory declaration) whose parameter has a name, if any.
+    Let the *expected parameter name* be the declared name of the parameter of
+    the first declaration in the augmentation chain (including the introductory
+    declaration) whose parameter has a name, if any.
 
-        *In most cases, this is the parameter name from the introductory
-        declaration, but may be from an augmenting declaration if the
-        introductory declaration is a setter implicitly induced from a variable
-        declaration. If the entire augmentation chain is composed of variable
-        declarations, then there is no expected parameter name.*
+    *In most cases, this is the parameter name from the introductory
+    declaration, but may be from an augmenting declaration if the introductory
+    declaration is a setter implicitly induced from a variable declaration. If
+    the entire augmentation chain is composed of variable declarations, then
+    there is no expected parameter name.*
 
     *   If there is an expected parameter name and the augmenting declaration's
-        parameter has a name, then they have the same name (same identifiers).
+        parameter has a name, then the parameter's declared name is the expected
+        parameter name (same identifier).
 
         *For named parameters, this is implicit since the parameters are paired
         by name anyway. But for positional parameters, this means that they must
@@ -1108,9 +1109,9 @@ signature *matches* an introductory signature if:
 
     *   They have the same type.
 
-    *   They both have the modifier `covariant`, or neither of them have it.
+    *   They both have the modifier `covariant`, or neither of them has it.
 
-    *   They both have the modifier `required`, or neither of them have it.
+    *   They both have the modifier `required`, or neither of them has it.
 
     *For constructors, we do not require parameters to match in uses of
     initializing formals or super parameters. In fact, they are implicitly
@@ -1126,25 +1127,12 @@ correspond to an explicitly declared property _(such as an explicitly stated
 return type)_ or an inferred property _(such as a parameter type which has been
 obtained by override inference)_.
 
-In a declaration where a parameter named `n` is declared using `_`, the
-name `n` is not in scope and may be resolved elsewhere. *For example:*
-
-```dart
-int y = 42;
-
-void g(int y);
-
-augment g(_) {
-  print(y); // OK, prints '42'.
-}
-```
-
 #### Private named parameters
 
 All corresponding parameter names must be the same in the introductory
 declaration and all augmentations. When augmenting or being augmented by a
 declaration with a private named parameter, when we say "name", we mean the
-declared private name of the parameter, not it's corresponding public name:
+declared private name of the parameter, not its corresponding public name:
 
 ```dart
 class C {
