@@ -176,7 +176,9 @@ part of 'channel.dart';
 import 'dart:js_interop';
 
 @JS('console.log')
-augment external void logMessage(String message);
+external void _consoleLog(String message);
+
+augment void logMessage(String message) => _consoleLog(message);
 
 augment abstract class Channel {
   augment void close() {
@@ -507,13 +509,13 @@ same declaration.*
     _D_ must be complete, or it must be completed by an augmentation in the
     same conditional part file _F_ or in a file in the file tree under _F_.
 
-- It is a **compile-time error** for an introductory `extension` declaration
-  in a conditional part to contain an instance member declaration whose
-  name is public, or whose name is private and has the same basename as a
-  name occurring in an unconditional file in the file tree of the enclosing
-  library.
+- It is a **compile-time error** for an `extension` declaration in a
+  conditional part *(whether introductory or augmenting)* to contain an
+  introductory instance member declaration whose name is public, or whose
+  name is private and has the same basename as a name occurring in an
+  unconditional file in the file tree of the enclosing library.
   *Note that all operators and `call` have public names. Hence no member
-  declared in an introductory `extension` in a conditional part can match
+  introduced by an `extension` declaration in a conditional part can match
   any implicit extension member resolution in an unconditional file
   (including property accesses, method invocations, operator invocations,
   function expression invocations of `call`, object patterns, and
@@ -530,15 +532,17 @@ same declaration.*
 - It is a **compile-time error** for a type introducing declaration in a
   conditional part, whether introductory or augmenting, to have a `sealed`
   class or a `sealed` mixin declared in an unconditional file as a direct
-  superinterface.
+  superinterface, or as a direct superinterface of a mixin application
+  introduced by the declaration *(that is, as the superclass or an applied
+  mixin in a `with` clause)*.
 
 - It is a **compile-time error** for an augmenting `enum` declaration in a
   conditional part that augments an unconditional declaration to declare
   any enum entries.
 
-- It is a **compile-time error** for an augmenting type introducing
-  declaration _D_ in a conditional part that augments an unconditional
-  declaration to contain an introductory member or constructor declaration
+- It is a **compile-time error** for an augmenting membered declaration
+  _D_ in a conditional part that augments an unconditional declaration to
+  contain an introductory member or constructor declaration
   _D_<sub>m</sub> with a public name _n_, which includes a constructor
   whose uniform name is `new`, except for the following case:
 
@@ -546,7 +550,8 @@ same declaration.*
   following conditions hold:
   - _D_ is an `enum` or `class` declaration which is not a `mixin class`.
   - _n_ is not `==`, `hashCode`, or `noSuchMethod`.
-  - _D_ inherits a concrete implementation of _n_ in the unconditional
+  - _D_ inherits a declared concrete implementation of _n_ *(not an
+    implicitly induced `noSuchMethod` forwarder)* in the unconditional
     files, and _D_<sub>m</sub> is a complete declaration, or it is
     completed by an augmenting declaration in the same conditional part
     file or in the file tree under it. _D_<sub>m</sub> has the same member
@@ -580,8 +585,9 @@ same declaration.*
   conditional part that augments an unconditional declaration to contain an
   introductory private instance member declaration with name _n_ unless one
   of the following conditions holds:
-  - _D_ is not an `extension type` nor a `mixin`, _D_ inherits a concrete
-    implementation of _n_ in the unconditional files, and no top-level
+  - _D_ is not an `extension type` nor a `mixin`, _D_ inherits a declared
+    concrete implementation of _n_ *(not an implicitly induced
+    `noSuchMethod` forwarder)* in the unconditional files, and no top-level
     declaration or import prefix with the basename of _n_ is in scope at
     an unconditional declaration of _D_.
     *The last requirement ensures that an unqualified occurrence of the
@@ -655,6 +661,21 @@ same declaration.*
   declaration if _D_ does not explicitly declare any constructor in an
   unconditional file. *This would eliminate the default constructor, which
   can break downstream code.*
+
+- It is a **compile-time error** for an augmenting declaration in a
+  conditional part that augments an unconditional declaration to have the
+  modifier `external`, or to have a metadata annotation that affects static
+  checking or compilation of declarations outside the conditional part
+  *(such as `dart:js_interop` or `dart:ffi` annotations, including `@JS`,
+  `@staticInterop`, and `@Native`)*.
+  *For example, completing an unconditional top-level function with
+  `@JS('console.log') augment external void logMessage(String message);`
+  causes a compile-time error in downstream code that tears off
+  `logMessage` when compiling to JS, and adding `@JS() @staticInterop` to
+  `augment class A {}` rejects non-`@staticInterop` subtypes of `A` in
+  importing libraries. The `external` or interop-annotated declaration can
+  instead be kept private in the conditional part and called from a regular
+  augmenting declaration.*
 
 #### Modular static analysis
 
@@ -1001,13 +1022,13 @@ requirements are needed for the following reasons:
   an overriding declaration in a conditional part cannot leave the member
   abstract.
 
-#### Instance members of introductory extensions
+#### Introductory instance members of extensions
 
-> It is a **compile-time error** for an introductory `extension` declaration
-> in a conditional part to contain an instance member declaration whose
-> name is public, or whose name is private and has the same basename as a
-> name occurring in an unconditional file in the file tree of the enclosing
-> library.
+> It is a **compile-time error** for an `extension` declaration in a
+> conditional part *(whether introductory or augmenting)* to contain an
+> introductory instance member declaration whose name is public, or whose
+> name is private and has the same basename as a name occurring in an
+> unconditional file in the file tree of the enclosing library.
 
 ```dart
 // In 'l.dart'.
@@ -1034,9 +1055,10 @@ specific than `ObjectTag`, `'hello'.tag` invokes `_StringTag.tag`, so
 The same issue arises when the unconditional file resolves an extension
 implicitly via an object pattern (`switch ('hello') { String(:final tag) =>
 tag }`), a function expression invocation (`'hello'()`), an operator
-expression (`box + 1`), or a relational pattern, as well as when both
-extensions declare a private member `_tag` whose basename occurs in
-`l.dart`.
+expression (`box + 1`), or a relational pattern, when both extensions
+declare a private member `_tag` whose basename occurs in `l.dart`, or when
+`p2.dart` declares an empty `extension _StringTag on String {}` and adds
+`int get tag => 1;` in `augment extension _StringTag`.
 
 #### Superinterfaces of augmented type declarations
 
@@ -1066,7 +1088,9 @@ with `p1.dart`.
 > It is a **compile-time error** for a type introducing declaration in a
 > conditional part, whether introductory or augmenting, to have a `sealed`
 > class or a `sealed` mixin declared in an unconditional file as a direct
-> superinterface.
+> superinterface, or as a direct superinterface of a mixin application
+> introduced by the declaration *(that is, as the superclass or an applied
+> mixin in a `with` clause)*.
 
 ```dart
 // In 'l.dart'.
@@ -1087,7 +1111,10 @@ When `p1.dart` is selected, `Ok` is the only direct subtype of `Response`,
 and the switch expression is exhaustive. When `p2.dart` is selected,
 `_Pending` is another direct subtype of `Response`, and the switch
 expression has a compile-time error because it is not exhaustive. Moreover,
-`main.dart` cannot denote `_Pending` in a case.
+`main.dart` cannot denote `_Pending` in a case. The same issue occurs when
+`p2.dart` declares `mixin _M {}` and `class _Pending extends Response with
+_M {}`, where `Response` is a direct superinterface of the anonymous mixin
+application `Response with _M`.
 
 #### Enum entries
 
@@ -1117,9 +1144,9 @@ make the expression `Mode.slow` in `main.dart` correct with `p2.dart` only.
 
 #### Public members and constructors
 
-> It is a **compile-time error** for an augmenting type introducing
-> declaration _D_ in a conditional part that augments an unconditional
-> declaration to contain an introductory member or constructor declaration
+> It is a **compile-time error** for an augmenting membered declaration _D_
+> in a conditional part that augments an unconditional declaration to
+> contain an introductory member or constructor declaration
 > _D_<sub>m</sub> with a public name _n_, which includes a constructor
 > whose uniform name is `new`, except for the following case:
 >
@@ -1127,7 +1154,8 @@ make the expression `Mode.slow` in `main.dart` correct with `p2.dart` only.
 > following conditions hold:
 > - _D_ is an `enum` or `class` declaration which is not a `mixin class`.
 > - _n_ is not `==`, `hashCode`, or `noSuchMethod`.
-> - _D_ inherits a concrete implementation of _n_ in the unconditional
+> - _D_ inherits a declared concrete implementation of _n_ *(not an
+>   implicitly induced `noSuchMethod` forwarder)* in the unconditional
 >   files, and _D_<sub>m</sub> is a complete declaration, or it is
 >   completed by an augmenting declaration in the same conditional part
 >   file or in the file tree under it. _D_<sub>m</sub> has the same member
@@ -1153,7 +1181,8 @@ The interface of `Box` has a member named `unwrap` only when `p2.dart` is
 selected. Hence `useBox` has no errors with `p2.dart`, and it has a
 compile-time error with `p1.dart`. The same holds for a public constructor
 such as `Box.named();` in a class that already declares a constructor in
-`l.dart`, and an invocation `Box.named()` in `main.dart`.
+`l.dart`, for an augmenting `extension` introducing a public instance or
+`static` member, and for an invocation `Box.named()` in `main.dart`.
 
 The rule has an exception for a declaration that overrides an inherited
 concrete member of a class or an enum without changing its member
@@ -1177,6 +1206,17 @@ reasons:
   declaration that overrides the implementation in `Object` changes
   whether the instances of _D_ have primitive equality, respectively
   whether _D_ has a non-trivial `noSuchMethod`.
+
+- The inherited implementation must be a declared concrete implementation
+  rather than an implicitly induced `noSuchMethod` forwarder. Assume that
+  `l.dart` declares `abstract interface class I { void foo(int x); }`,
+  `class S implements I { @override dynamic noSuchMethod(Invocation i) => null; }`,
+  and `class D extends S {}`, `p2.dart` adds `void foo(int x) {}` to `D`,
+  and `main.dart` declares `abstract interface class J { void foo([int x]); }`
+  and `class Sub extends D implements J {}`. With `p1.dart`, `Sub` induces
+  a `noSuchMethod` forwarder for `foo` without error; with `p2.dart`, `Sub`
+  inherits the declared method `D.foo`, which is not a valid override of
+  `J.foo` and cannot be overridden by a `noSuchMethod` forwarder.
 
 - The member signature must be the same as the combined member signature
   in the direct superinterfaces of _D_ so that the interface of _D_ does
@@ -1231,8 +1271,9 @@ private member of `l.dart`.
 > conditional part that augments an unconditional declaration to contain an
 > introductory private instance member declaration with name _n_ unless one
 > of the following conditions holds:
-> - _D_ is not an `extension type` nor a `mixin`, _D_ inherits a concrete
->   implementation of _n_ in the unconditional files, and no top-level
+> - _D_ is not an `extension type` nor a `mixin`, _D_ inherits a declared
+>   concrete implementation of _n_ *(not an implicitly induced
+>   `noSuchMethod` forwarder)* in the unconditional files, and no top-level
 >   declaration or import prefix with the basename of _n_ is in scope at
 >   an unconditional declaration of _D_.
 > - Neither _D_ nor any subtype of _D_ in the library has a public name or
@@ -1544,6 +1585,40 @@ When `p1.dart` is selected, `Widget` declares no constructors, so it has a
 default constructor, and `makeWidget` has no errors. When `p2.dart` is
 selected, `Widget` declares a constructor, so it has no default
 constructor, and `Widget()` is a compile-time error.
+
+#### External augmenting declarations and interop metadata
+
+> It is a **compile-time error** for an augmenting declaration in a
+> conditional part that augments an unconditional declaration to have the
+> modifier `external`, or to have a metadata annotation that affects static
+> checking or compilation of declarations outside the conditional part
+> *(such as `dart:js_interop` or `dart:ffi` annotations, including `@JS`,
+> `@staticInterop`, and `@Native`)*.
+
+```dart
+// In 'l.dart'.
+void logMessage(String message);
+
+// In 'p1.dart'.
+augment void logMessage(String message) {}
+
+// In 'p2.dart'.
+import 'dart:js_interop';
+
+@JS('console.log')
+augment external void logMessage(String message);
+
+// In 'main.dart'.
+void Function(String) tearOff() => logMessage;
+```
+
+When `p1.dart` is selected, `logMessage` is a regular Dart function and
+`tearOff` compiles without error. When `p2.dart` is selected, `logMessage`
+is an `external` JS interop top-level function, and tearing it off in
+`main.dart` is a compile-time error when compiling to JS. Similarly, adding
+`@JS() @staticInterop` to `augment class A {}` in `p2.dart` causes a
+non-`@staticInterop` subtype `class B implements A {}` in `main.dart` to
+fail JS compilation.
 
 ### Changelog
 
