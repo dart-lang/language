@@ -1091,9 +1091,9 @@ signature *matches* an introductory signature if:
 
         *For named parameters, this is implicit since the parameters are paired
         by name anyway. But for positional parameters, this means that they must
-        agree on parameter name. This restriction isn't needed for correctness,
-        but is consistent with the idea that an augmentation is the same
-        declaration and should agree with the introductory declaration when
+        agree on the parameter name. This restriction isn't needed for
+        correctness, but is consistent with the idea that an augmentation is the
+        same declaration and should agree with the introductory declaration when
         possible.*
 
         *The only case where a parameter won't have a name is the parameter for
@@ -1103,8 +1103,8 @@ signature *matches* an introductory signature if:
         parameter can use whatever name it wants. But if there are multiple
         explicit setter declarations in the augmentation chain, then they must
         all agree on one parameter name (the expected parameter name). In other
-        words, parameters names of _explicitly written_ parameter declarations
-        must agree.*
+        words, the names of _explicitly written_ parameter declarations must
+        agree.*
 
     *   They have the same type.
 
@@ -1298,11 +1298,6 @@ defining a getter and optionally a setter if the variable is not `final` or
 *   The setter has a single parameter with no name whose type is the type of the
     variable. If the variable is `covariant`, then the setter parameter is also
     `covariant`.
-
-    *The name `value` is somewhat arbitrary, but is the most common name for
-    setter parameters in the wild (61%, based on a corpus of pub packages). The
-    setter must have _some_ name because it may be augmenting or augmented by
-    some other setter whose parameter name must agree with it.*
 
 *   The return type of the setter is `void`.
 
