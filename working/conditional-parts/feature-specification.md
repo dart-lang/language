@@ -1547,7 +1547,7 @@ constructor, and `Widget()` is a compile-time error.
 
 ### Changelog
 
-1.2 - November 23, 2026
+1.2 - November 30, 2026
 
 * Improve on the restrictions on conditional parts.
 
