@@ -18,7 +18,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build and test Lean code
-        uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
         with:
           lake-package-directory: lean
           build: true
