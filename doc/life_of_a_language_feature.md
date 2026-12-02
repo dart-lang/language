@@ -167,6 +167,36 @@ This issue must contain links to:
 > [!NOTE]
 > Once you're done making the implementation issue, copy the link of the issue and add it to the [Dash Feature Tracker board](https://github.com/orgs/flutter/projects/82/views/1).
 
+## RFC
+
+For new language features, the shepherd files an intent-to-implement-and-ship
+RFC after the feature specification is accepted and before delegating work to
+implementation teams. See [RFC 0001](https://github.com/dart-lang/rfc/blob/main/rfcs/0001/0001_RFC_process.md#language-evolution-process)
+for the full process.
+
+Exact timing depends on how complex and cross-cutting the feature is, and how
+likely it is to be rejected during RFC review. For complex features, file it as
+soon as the design has mostly settled.
+
+- [ ] Copy [the RFC template](https://github.com/dart-lang/rfc/blob/main/rfcs/0000_TEMPLATE.md)
+      to `rfcs/0000_<feature-name>/0000_<feature-name>.md` in the
+      [Dart RFC repository](https://dart.googlesource.com/rfc/), keeping `0000`
+      as a placeholder, and upload a Gerrit CL.
+- [ ] Describe the feature and the outcome of the team's discussions.
+  - [ ] Include a link to the feature specification, the original feature
+        request issue, and who participated as a stakeholder.
+- [ ] Use the facilitated RFC process by CCing
+      technical-council-public@dartlang.org on the CL so the Dart Technical
+      Council (DTC) can assign a facilitator.
+- [ ] Complete the Final Comment Period (at least 7 days) and wait for the DTC's
+      decision. If all relevant stakeholders were already involved and
+      discussions have settled, the facilitator may move the RFC straight to
+      FCP.
+- [ ] Once decided, update the filename and title with the RFC number assigned
+      by the facilitator on the CL, and land the CL after receiving
+      `Code-Review +1`.
+- [ ] Link the RFC from the meta implementation issue.
+
 ## Team communication
 
 One of the most important parts of the language feature process is communicating
@@ -346,6 +376,10 @@ and [this analysis server doc](https://github.com/dart-lang/sdk/blob/main/pkg/an
 the spec. If so, create a new issue, add the feature label to it, and cc
 @dart-lang/language-team to discuss if we should make any changes in the
 specification.
+- Update the RFC status when implementation starts. If implementation forces
+  design changes, send a CL revising the RFC with the original stakeholders and
+  DTC facilitator CCed. Small revisions need review from someone with relevant
+  context; large revisions repeat discussion and FCP.
 
 > [!NOTE]
 > Remember that making a language feature is a two way street between the spec
@@ -379,6 +413,7 @@ This is a general checklist for shipping a feature:
   - [ ] Write a `CHANGELOG.md` entry for this language feature. Include any
         breaking changes that are introduced by this feature, as well as any
         notes that could help package authors with the migration.
+- [ ] Update the RFC status to `implemented`.
 - [ ] Follow up on documentation changes which should come out when the stable
 version with your feature comes out.
 - [ ] Communicate with the team that there's a new feature and invite everyone
