@@ -188,10 +188,12 @@ soon as the design has mostly settled.
 - [ ] Use the facilitated RFC process by CCing
       technical-council-public@dartlang.org on the CL so the Dart Technical
       Council (DTC) can assign a facilitator.
-- [ ] Complete the Final Comment Period (at least 7 days) and wait for the DTC's
-      decision. If all relevant stakeholders were already involved and
-      discussions have settled, the facilitator may move the RFC straight to
-      FCP.
+- [ ] Work through the discussion phase on the CL with the facilitator and
+      stakeholders. If all relevant stakeholders were already involved during
+      design and discussions have settled, the facilitator may suggest skipping
+      discussion and entering the Final Comment Period (FCP) directly.
+- [ ] Complete the FCP, which lasts at least 7 days, and wait for the DTC's
+      decision.
 - [ ] Once decided, update the filename and title with the RFC number assigned
       by the facilitator on the CL, and land the CL after receiving
       `Code-Review +1`.
@@ -379,7 +381,7 @@ specification.
 - Update the RFC status when implementation starts. If implementation forces
   design changes, send a CL revising the RFC with the original stakeholders and
   DTC facilitator CCed. Small revisions need review from someone with relevant
-  context; large revisions repeat discussion and FCP.
+  context; large revisions repeat discussion and the Final Comment Period.
 
 > [!NOTE]
 > Remember that making a language feature is a two way street between the spec
