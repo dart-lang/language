@@ -949,7 +949,8 @@ rule under consideration and no other rule. Without that rule, `l.dart` has
 no compile-time errors with `p1.dart` and no compile-time errors with
 `p2.dart`, but the static analysis of `main.dart` depends on which part is
 selected. *The rule about incomplete introductory instance members is an
-exception, as explained below.*
+exception, as explained below, and several secondary conditions noted in the
+explanations likewise protect the unconditional files of `l.dart` itself.*
 
 #### Export directives
 
@@ -1222,8 +1223,9 @@ The interface of `Box` has a member named `unwrap` only when `p2.dart` is
 selected. Hence `useBox` has no errors with `p2.dart`, and it has a
 compile-time error with `p1.dart`. The same holds for a public constructor
 such as `Box.named();` in a class that already declares a constructor in
-`l.dart`, for an augmenting `extension` introducing a public instance or
-`static` member, and for an invocation `Box.named()` in `main.dart`.
+`l.dart` (with an invocation `Box.named()` in `main.dart`), and for an
+augmenting `extension` introducing a public `static` member such as
+`static int helper() => 1;` (with `E.helper()` in `main.dart`).
 
 The rule has an exception for a declaration that overrides an inherited
 concrete member of a class or an enum without changing its member
@@ -1265,15 +1267,20 @@ reasons:
   because a super-invocation in a subclass of _D_ is checked against the
   declaration that it invokes.
 
-- The last condition is concerned with lexical scopes. Assume that `l.dart`
-  imports `dart:math`, a class `S` declares `num max(num a, num b) => a;`,
-  and `class D extends S` declares `late final x = max(1, 2);`. An
-  inherited member is not in the lexical scope of the body of `D`, so `max`
-  denotes the imported function, and `D.x` has the inferred type `int`. If
-  `p2.dart` adds an overriding declaration of `max` to `D` then `max`
-  denotes that instance member, and `D.x` has the inferred type `num`.
-  Hence, `int useX(D d) => d.x;` in `main.dart` has a compile-time error
-  with `p2.dart` only.
+- The last condition is concerned with lexical scopes and name collisions
+  in `l.dart`. Assume that `l.dart` imports `dart:math`, a class `S`
+  declares `num max(num a, num b) => a;`, and `class D extends S` declares
+  `late final x = max(1, 2);`. An inherited member is not in the lexical
+  scope of the body of `D`, so `max` denotes the imported function, and
+  `D.x` has the inferred type `int`. If `p2.dart` adds an overriding
+  declaration of `max` to `D` then `max` denotes that instance member, and
+  `D.x` has the inferred type `num`. Hence, `int useX(D d) => d.x;` in
+  `main.dart` has a compile-time error with `p2.dart` only. Similarly, if
+  `l.dart` declares `class S { void T() {} }` and
+  `class D<T> extends S {}` (or `class S { int get D => 1; }` and
+  `class D extends S {}`), then `l.dart` has no errors with `p1.dart`,
+  whereas adding an overriding member with that name to `D` in `p2.dart`
+  causes a name-collision compile-time error in `l.dart`.
 
 #### Incomplete introductory instance members
 
@@ -1363,7 +1370,7 @@ cannot resolve the conflict by declaring a member named `_position`
 because that name is private to `l.dart`.
 
 The conditions contain further requirements because a single added member
-can be sufficient to cause an error in another library:
+can be sufficient to cause an error in `l.dart` or in another library:
 
 - An `extension type` cannot rely on the first condition. Assume that
   `l.dart` declares `class A { void _m() {} }` and
@@ -1380,16 +1387,42 @@ can be sufficient to cause an error in another library:
   `class Derived extends Base with M {}` in `main.dart` has a private name
   collision in the mixin application `Base with M`.
 
+- The first condition requires a declared concrete implementation rather
+  than an implicitly induced `noSuchMethod` forwarder, for the same reason
+  as in 'Public members and constructors' above: if `l.dart` declares
+  `abstract interface class _I { void _foo(int x); }`,
+  `class _S implements _I { @override dynamic noSuchMethod(Invocation i) => null; }`,
+  `class _D extends _S {}`,
+  `abstract interface class _J { void _foo([int? x]); }`, and
+  `class _Sub extends _D implements _J {}`, then adding
+  `void _foo(int x) {}` to `_D` in `p2.dart` causes a compile-time error
+  on `_Sub` in `l.dart` with `p2.dart` only.
+
 - The first condition requires that no top-level declaration or import
-  prefix with the same basename is in scope. Assume that `l.dart` declares
-  `int _helper() => 1;`, `class S { String _helper() => 's'; }`, and
+  prefix with the same basename is in scope, and that no unconditional
+  declaration of _D_ uses the basename for _D_ itself or for a type
+  parameter, constructor, static member, or enum entry. Assume that
+  `l.dart` declares `int _helper() => 1;`,
+  `class S { String _helper() => 's'; }`, and
   `class D extends S { late final x = _helper(); }`. An inherited member is
   not in the lexical scope of the body of `D`, so `_helper()` invokes the
   top-level function, and `D.x` has the inferred type `int`. If `p2.dart`
   adds `String _helper() => 'd';` to `D` then `_helper()` invokes that
   instance method, and `D.x` has the inferred type `String`. Hence,
   `int useX(D d) => d.x;` in `main.dart` has a compile-time error with
-  `p2.dart` only.
+  `p2.dart` only. Similarly, if `l.dart` declares
+  `class _S { void _T() {} }` and `class _D<_T> extends _S {}`, then adding
+  `void _T() {}` to `_D` in `p2.dart` causes a name-collision compile-time
+  error in `l.dart` with `p2.dart` only.
+
+- The second and third conditions forbid any concrete class or enum in an
+  unconditional file without a non-trivial `noSuchMethod` from having _D_
+  as a superinterface without inheriting from _D_. Assume that `l.dart`
+  declares `class A {}` and `class B implements A {}`, and `p2.dart` adds
+  `void _secret() {}` to `A`. With `p1.dart`, `B` has no errors; with
+  `p2.dart`, `A._secret` is in `B`'s interface without being inherited by
+  `B`, causing a missing-implementation compile-time error on `B` in
+  `l.dart`.
 
 #### Default values and super-parameters
 
