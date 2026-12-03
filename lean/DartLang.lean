@@ -1,4 +1,5 @@
 module
+public import DartLang.DartType
 public import DartLang.Elements
 public import DartLang.Loc
 public import DartLang.Lowered
