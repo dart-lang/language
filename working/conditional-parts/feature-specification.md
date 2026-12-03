@@ -377,9 +377,12 @@ For a library *L* with library file *F*<sub>0</sub>:
   contains a conditional `part` directive. Every sub-part included by a
   conditional part file is therefore also a conditional part file.*
 
-Finally, we reduce the support for instance variable promotions: a private
-instance variable whose introductory declaration occurs in the
-unconditional files of a library with conditional parts is not promotable.
+Finally, we reduce the support for private property promotions: a private
+instance variable or private getter whose introductory declaration occurs
+in the unconditional files of a library with a conditional `part`
+directive is not promotable. *This does not affect representation
+variables of `extension type` declarations, which use static dispatch and
+cannot be overridden.*
 
 #### The `concrete` modifier
 
@@ -594,23 +597,30 @@ same declaration.*
     name in a member of an unconditional declaration of _D_ has the same
     meaning whether or not the conditional part is included.*
   - Neither _D_ nor any subtype of _D_ in the library has a public name or
-    is aliased by a `typedef` with a public name in the library, and no
+    is aliased by a `typedef` with a public name in the library, no
     identifier whose basename is the basename of _n_ occurs in an
-    unconditional file.
+    unconditional file, and no concrete class or enum in an unconditional
+    file without a non-trivial `noSuchMethod` has _D_ as a superinterface
+    without having _D_ as a superclass or as a mixin applied to itself or a
+    superclass.
   - _D_ is not a `mixin` or `mixin class`, no identifier whose basename is
-    the basename of _n_ occurs in an unconditional file, and no augmenting
-    declaration in a conditional part that augments an unconditional
-    declaration of a type other than _D_ contains an introductory instance
-    member declaration with the same basename as _n_. *In other words, a
-    conditional part can add a private instance member with a fresh name to
-    a single type declared in an unconditional file.  Introductory type
-    declarations in the conditional part can override it.*
+    the basename of _n_ occurs in an unconditional file, no concrete class
+    or enum in an unconditional file without a non-trivial `noSuchMethod`
+    has _D_ as a superinterface without having _D_ as a superclass, and no
+    augmenting declaration in a conditional part that augments an
+    unconditional declaration of a type other than _D_ contains an
+    introductory instance member declaration with the same basename as _n_.
+    *In other words, a conditional part can add a private instance member
+    with a fresh name to a single type declared in an unconditional file,
+    provided no concrete unconditional class or enum implements _D_ without
+    inheriting from _D_. Introductory type declarations in the conditional
+    part can override it.*
 
-- It is a **compile-time error** for an augmenting generative constructor
-  declaration or member declaration in a conditional part that augments a
-  constructor or member declared in an unconditional file to specify a
-  default value for an optional formal parameter, or (for the constructor)
-  to declare an optional formal parameter as a super-parameter (`super.p`).
+- It is a **compile-time error** for an augmenting declaration in a
+  conditional part that augments a declaration in an unconditional file to
+  specify a default value for an optional formal parameter, or (for a
+  generative constructor) to declare an optional formal parameter as a
+  super-parameter (`super.p`).
 
 - It is a **compile-time error** for an augmenting declaration in a
   conditional part that augments an unconditional declaration _D_ to be
@@ -1277,14 +1287,19 @@ private member of `l.dart`.
 >   declaration or import prefix with the basename of _n_ is in scope at
 >   an unconditional declaration of _D_.
 > - Neither _D_ nor any subtype of _D_ in the library has a public name or
->   is aliased by a `typedef` with a public name in the library, and no
+>   is aliased by a `typedef` with a public name in the library, no
 >   identifier whose basename is the basename of _n_ occurs in an
->   unconditional file.
+>   unconditional file, and no concrete class or enum in an unconditional
+>   file without a non-trivial `noSuchMethod` has _D_ as a superinterface
+>   without having _D_ as a superclass or as a mixin applied to itself or a
+>   superclass.
 > - _D_ is not a `mixin` or `mixin class`, no identifier whose basename is
->   the basename of _n_ occurs in an unconditional file, and no augmenting
->   declaration in a conditional part that augments an unconditional
->   declaration of a type other than _D_ contains an introductory instance
->   member declaration with the same basename as _n_.
+>   the basename of _n_ occurs in an unconditional file, no concrete class
+>   or enum in an unconditional file without a non-trivial `noSuchMethod`
+>   has _D_ as a superinterface without having _D_ as a superclass, and no
+>   augmenting declaration in a conditional part that augments an
+>   unconditional declaration of a type other than _D_ contains an
+>   introductory instance member declaration with the same basename as _n_.
 
 ```dart
 // In 'l.dart'.
@@ -1345,11 +1360,11 @@ can be sufficient to cause an error in another library:
 
 #### Default values and super-parameters
 
-> It is a **compile-time error** for an augmenting generative constructor
-> declaration or member declaration in a conditional part that augments a
-> constructor or member declared in an unconditional file to specify a
-> default value for an optional formal parameter, or (for the constructor)
-> to declare an optional formal parameter as a super-parameter (`super.p`).
+> It is a **compile-time error** for an augmenting declaration in a
+> conditional part that augments a declaration in an unconditional file to
+> specify a default value for an optional formal parameter, or (for a
+> generative constructor) to declare an optional formal parameter as a
+> super-parameter (`super.p`).
 
 ```dart
 // In 'l.dart'.
@@ -1388,13 +1403,14 @@ has a superclass `GrandParent` whose constructor has the parameter list
 `augment Parent([super.value]);`. In this case the parameter of `Parent`
 has the default value `0` with `p2.dart`, and `null` with `p1.dart`.
 
-For member declarations, default values are disallowed so that
-unconditional files can be analyzed without inspecting conditional parts:
-if `l.dart` declares a class `Service` with `concrete void run([int
-timeout]);`, then allowing `p2.dart` to specify `augment void run([int
-timeout = 10]) {}` while `p1.dart` specifies `augment void run([int
-timeout]) {}` would make the missing-default-value error on `Service.run`
-depend on which part is selected.
+For top-level functions, `factory` constructors, and member declarations,
+default values are disallowed so that unconditional files can be analyzed
+without inspecting conditional parts: if `l.dart` declares a class
+`Service` with `concrete void run([int timeout]);`, a `factory`
+constructor `factory Service([int timeout]);`, or a top-level function
+`void run([int timeout]);`, then allowing `p2.dart` to specify a default
+value `= 10` while `p1.dart` omits it would make the missing-default-value
+error depend on which part is selected.
 
 #### Completing unconditional instance members and constructors
 
