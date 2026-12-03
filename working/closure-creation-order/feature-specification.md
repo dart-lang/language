@@ -18,6 +18,12 @@ Experiment flag: closure-creation-order
   - Don't apply a pattern for-in loop's conservative join to the variables
     declared by its pattern ([language#4821][]).
 
+2026.12.04
+  - Account precisely for the fresh copy of each variable declared in `D` in
+    `for (D; E; U) S` that each iteration gets, and for the fact that `U`
+    operates on the next iteration's copy, rather than treating these
+    variables conservatively.
+
 ## Summary
 
 This proposal allows a local variable to keep its type promotion inside a
@@ -147,8 +153,12 @@ points worth noting:
   creation point.
 - In `for (X in E) S`, the implicit write to `X` follows `E` and precedes `S`.
 - In `for (D; E; U) S`, `D` is followed by `E`, then `S`, then `U`. Because of
-  the loop rule below, the order of code within a single loop never matters,
-  only the fact that `D` precedes the rest of the loop.
+  the loop rule below, the order of code within a single loop doesn't matter
+  for variables declared outside the loop, only the fact that `D` precedes the
+  rest of the loop. For the variables declared in `D`, the order of `E` and
+  `S` matters (both the order within each of them, and the fact that `E`
+  precedes `S`), and so does the order within `U`, but the position of `U`
+  relative to `E` and `S` doesn't (see [after](#after)).
 - Since Dart 2.18 (see [horizontal inference][]), if an argument of an
   invocation is a function literal, flow analysis visits it (including
   everything nested inside it) after all the arguments of the invocation that
@@ -193,21 +203,28 @@ loop that can execute more than once. _For example, the initializer `D` of
 contained by the loop, but the cases are._
 
 A loop is not considered to contain the declaration of a variable that is
-declared in `D` in `for (D; E; U) S`.
+declared in `D` in `for (D; E; U) S`. Such variables get special treatment in
+the definition of [after](#after), below.
 
-_This is conservative. At run time, each iteration of such a loop has a fresh
-copy of the variables declared in `D`, so an assignment to one of them in a
-later iteration can't affect a closure created in an earlier iteration. But a
-more precise rule would be subtle. In `for (var v = ...; E; U) S`, the copy of
-`v` for the next iteration is created before `U` is executed, so `U` operates
-on the next iteration's copy. So a closure in `S` isn't affected by
-assignments in `U`, but a closure in `U` is affected by assignments in the
-next iteration's `E` and `S`._
+_At run time, each iteration of `for (D; E; U) S` has a fresh copy of each
+variable declared in `D`. The copy for the next iteration is created, and
+initialized with the value of the current iteration's copy, just before `U` is
+executed. So `E` and `S` operate on the current iteration's copy, but `U`
+operates on the next iteration's copy. For example, this prints `0`, then
+`1`:_
 
-TODO(paulberry): check with the language team whether to adopt the more
-precise rule before this feature ships. (Adopting it later would require
-another language-versioned change, because keeping more promotions can cause
-new errors; see [Impact](#impact).)
+```dart
+var closures = <void Function()>[];
+for (var i = 0; i < 2; i++) {
+  closures.add(() => print(i));
+}
+for (var c in closures) c();
+```
+
+_Each closure refers to the copy of `i` for the iteration in which it was
+created, and the `i++` that follows it acts on a different copy. In contrast,
+a closure created in `U` refers to the copy for the next iteration, so it sees
+the writes made by that iteration's `E` and `S`._
 
 In contrast, a loop is considered to contain the declarations of the variables
 declared by `for (var X in E) S` and `for (var P in E) S` (and the
@@ -252,19 +269,57 @@ operands.
 
 ### After
 
-A write `w` to a variable `v` is *after* a program point `P` if either of the
-following holds:
+A write `w` to a variable `v` is *after* a program point `P` if any of the
+following is true:
 
-- `w` follows `P` in the analysis order, unless there is an exclusive group `G`
-  with an arm `A` such that `P` is inside `A`, and `w` is inside `G` but not
-  inside `A`.
-- There is a loop that contains both `P` and `w`, but does not contain the
-  declaration of `v`. _If the loop contained the declaration of `v`, each
+- `w` follows `P` in the analysis order, except when:
+  - there is an exclusive group `G` with an arm `A` such that `P` is inside
+    `A`, and `w` is inside `G` but not inside `A`, or
+  - `v` is declared in `D` of a loop `for (D; E; U) S`, `w` is inside `U`, and
+    `P` is not.
+- `v` is declared in `D` of a loop `for (D; E; U) S`, `P` is inside `U`, and
+  `w` is inside `E` or `S`.
+- There is a loop that contains both `P` and `w`, and does not contain the
+  declaration of `v`, and that loop is not a loop `for (D; E; U) S` in which
+  `v` is declared in `D`. _If the loop contained the declaration of `v`, each
   iteration would have a fresh copy of `v`, so writes in later iterations
   couldn't affect the copy seen by a closure created in an earlier one._
 
+_The second exception in the first bullet applies because `w` operates on a
+newer copy of `v` than the one that is current at `P`, if `P` is in `D`, `E`,
+or `S`. (If `P` is outside the loop, a closure created at `P` can't refer to
+`v` at all.) The second bullet applies because a closure created in `U` refers
+to the next iteration's copy of `v`, which that iteration's `E` and `S`
+operate on; those writes precede `P` in the analysis order, so the first
+bullet doesn't account for them. A write that precedes `P` in `U` isn't after
+`P` (unless the third bullet applies), since in the next iteration, it
+operates on yet another copy. The exception in the third bullet applies
+because the loop doesn't carry writes to `v` from one copy to another. A loop
+nested anywhere inside `D`, `E`, `S`, or `U` (such as a loop statement in `S`,
+or a collection `for` element) still counts, since it doesn't contain the
+declaration of `v`, and its iterations share a single copy of `v`. A loop
+enclosing `for (D; E; U) S` contains `D`, so it doesn't count anyway._
+
+_Here is the effect of these rules on the variables declared in `D` in
+`for (D; E; U) S`, for each part of the loop that a closure might be created
+in:_
+
+| Closure created in | Writes to `v` that are after the closure's creation point |
+|---|---|
+| `D` | Later in `D`; anywhere in `E` or `S` |
+| `E` | Later in `E` (in the same iteration); anywhere in `S` |
+| `S` | Later in `S` (in the same iteration) |
+| `U` | Later in `U`; anywhere in `E` or `S` |
+
+_In addition, if the closure is created inside a loop nested inside the `for`
+loop (for example, a collection `for` element in `E`), then every write to `v`
+in that nested loop is after the closure's creation point. Writes in `U` are
+only after closures created in `U`._
+
 The initialization of a variable at its declaration site is not considered a
-write for this purpose. The implicit write in `for (v in E) S` is.
+write for this purpose, and neither is the initialization of the next
+iteration's copy of a variable declared in `D` in `for (D; E; U) S`. The
+implicit write in `for (v in E) S` is.
 
 _The purpose of this definition is to identify the writes that might change a
 variable's value, as seen by a closure, after the closure has been created.
@@ -402,6 +457,55 @@ void f(List<int?> values, List<void Function()> callbacks) {
   }
 }
 ```
+
+### Variables declared in the initializer of a `for` loop
+
+```dart
+class Node {
+  final int value;
+  final Node? next;
+  Node(this.value, this.next);
+}
+
+List<int Function()> getters(Node? head) {
+  var result = <int Function()>[];
+  for (Node? n = head; n != null; n = n.next) {
+    result.add(() => n.value); // OK
+  }
+  return result;
+}
+```
+
+The condition `n != null` promotes `n` to `Node` in the loop body. The
+assignment `n = n.next` follows the closure in the analysis order, and it's
+inside a loop that contains the closure. But it's in `U`, and the closure
+isn't, so it's not after the closure: it assigns the copy of `n` for the next
+iteration, not the copy that the closure refers to. So the promotion is kept.
+Today, `n` is demoted inside the closure, so `n!.value` is needed.
+
+A closure created in `U` is different, because it refers to the copy for the
+next iteration:
+
+```dart
+void f(List<void Function()> callbacks) {
+  bool add(void Function() callback) {
+    callbacks.add(callback);
+    return true;
+  }
+
+  for (Object x = 0; x != 'done'; x is int && add(() => x.isEven)) {
+    // Error: `x` has type `Object` inside the closure.
+    x = x == 0 ? 1 : 'done';
+  }
+}
+```
+
+The assignment in `S` precedes the closure in the analysis order, but `S` is
+executed again in the next iteration, on the copy of `x` that the closure
+refers to, so the assignment is after the closure, and the promotion of `x`
+made by `x is int` is discarded inside the closure. This is necessary for
+soundness: when the closure is created, its copy of `x` is `1`, but the next
+iteration changes it to `'done'`.
 
 ### Pattern for-in loops
 
@@ -595,6 +699,30 @@ that scope creates a fresh copy of `v`). That requires a loop that contains
 both the creation point of `C` and `w`, but not the declaration of `v`, and in
 that case `w` would be after the creation point of `C`, by the loop rule.
 
+The exception is a variable `v` declared in `D` of a loop `for (D; E; U) S`,
+since a fresh copy of `v` is created at the start of `U` in each iteration,
+without leaving its scope. Number the copies from 1, and the iterations from 1.
+Copy 1 is operated on by `D`, and by `E` and `S` in iteration 1; copy `k+1` is
+operated on by `U` in iteration `k`, and by `E` and `S` in iteration `k+1`. A
+closure `C` refers to the copy that is current when `C` is created:
+
+- If `C` is created in `D`, it refers to copy 1. The writes to copy 1 that can
+  execute after `C` is created are the later ones in `D`, and those in `E` and
+  `S`. Those are after the creation point of `C` by the first bullet in the
+  definition of "after", or (if `C` and `w` are in a loop nested inside `D`,
+  and `w` executes in a later iteration of that loop) by the third.
+- If `C` is created in `E` or `S` in iteration `k`, it refers to copy `k`. The
+  writes to copy `k` that can execute after `C` is created are the later ones
+  in `E` and `S` in iteration `k`. Those are after the creation point of `C` by
+  the first bullet, or (if `C` and `w` are in a loop nested inside `E` or `S`,
+  and `w` executes in a later iteration of that loop) by the third.
+- If `C` is created in `U` in iteration `k`, it refers to copy `k+1`. The
+  writes to copy `k+1` that can execute after `C` is created are the later ones
+  in `U` in iteration `k`, and those in `E` and `S` in iteration `k+1`. Those
+  are after the creation point of `C` by the first and second bullets, or (if
+  `C` and `w` are in a loop nested inside `U`, and `w` executes in a later
+  iteration of that loop) by the third.
+
 So the promotions in effect at the creation point of `C` are still valid when
 `C` begins executing, unless `v` has been assigned in the meantime, either by
 the enclosing function (in which case `v` is in `writtenAfter(C)`) or by some
@@ -676,6 +804,22 @@ TODO(paulberry): measurement new errors are reported for reads of definitely
 unassigned `late` variables.
 
 ## Alternatives considered
+
+### Treat `for` loop initializer variables conservatively
+
+A simpler rule would treat the variables declared in `D` in `for (D; E; U) S`
+like any other variable declared outside the loop, so that a write to one of
+them anywhere in the loop would be after the creation point of every closure
+in the loop. (An earlier version of this proposal did this.) But that rejects
+reasonable code, such as the linked list traversal in [variables declared in
+the initializer of a `for` loop](#variables-declared-in-the-initializer-of-a-for-loop),
+and it would be inconsistent with the treatment of the variables declared by
+`for (var X in E) S`, which get a fresh copy in each iteration in the same way.
+
+A middle ground would be precise for closures created in `D`, `E`, and `S`,
+but treat closures created in `U` conservatively, considering every write in
+the loop to be after them. Closures in `U` are rare, but the precise rule for
+them is no harder to state, and no harder to implement.
 
 ### Ignore exclusive groups
 
