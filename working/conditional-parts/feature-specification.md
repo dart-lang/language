@@ -12,7 +12,8 @@ This document specifies _conditional parts_, a feature that extends `part`
 directives with configurable URIs so that different compilation
 environments can select different part files for inclusion in a library _L_,
 while guaranteeing that the choice of conditional part file has no effect
-on the static analysis of any library that imports _L_.
+on the static analysis of the unconditional files of _L_ or of any library
+that imports _L_.
 
 This specification builds on [Parts with Imports][] and [Augmentations][].
 
@@ -24,8 +25,9 @@ example, [Sealed Parts][] is a proposal where private declarations in the
 sealed parts are not exposed to the parent library. The proposal in this
 document uses a different approach in that private declarations in
 conditional parts are available to the enclosing library, but it is
-enforced that they do not influence downstream code by putting restrictions
-on the code in conditional part files. This allows the compilation to
+enforced that they do not influence the unconditional files of the library
+or downstream code by putting restrictions on the code in conditional part
+files. This allows the compilation to
 proceed in exactly the same manner as with regular part files when the
 choice of which alternative to use has been made.
 
@@ -68,15 +70,17 @@ conditional import choices.
 The main purpose of the conditional parts feature is to decouple a library
 _L_ from the material that it obtains by means of a conditional part
 directive choosing one of the parts _P1_ .. _Pk_, in the sense that the
-static analysis of _L_ or any library or part that imports _L_ yields the
-same outcome no matter which part _Pj_ is chosen. This is achieved
-by specifying conditional part files such that it is a compile-time error
-for them to contain anything that violates this property.
+static analysis of the unconditional files of _L_ or of any library or part
+that imports _L_ yields the same outcome no matter which part _Pj_ is
+chosen. This is achieved by specifying conditional part files such that it
+is a compile-time error for them to contain anything that violates this
+property.
 
 A `part` directive can now use the same configurable URI syntax as a
 conditional `import` or `export` directive to select a platform-specific
 part file, while compile-time restrictions on conditional part files ensure
-that the choice has no effect on downstream code. The configurable URI
+that the choice has no effect on the static analysis of the unconditional
+files of the library or of downstream code. The configurable URI
 syntax is generalized slightly, such that the "default" URI (at the front)
 is optional; it is a compile-time error if no default is specified and no
 configuration URI can be selected.
@@ -466,8 +470,10 @@ library and when analyzing any library that imports it)*:
   the library) is treated during static analysis of the unconditional files
   as a complete generative constructor. It is assumed that it initializes
   every instance variable of the enclosing membered declaration that needs
-  to be initialized. *An unmarked incomplete generative constructor cannot
-  be completed in a conditional part, so it is implicitly completed with an
+  to be initialized, invokes a valid superclass constructor when required,
+  and redirects to another constructor of *D* when *D* has a primary
+  constructor. *An unmarked incomplete generative constructor cannot be
+  completed in a conditional part, so it is implicitly completed with an
   empty initializer list and empty body as usual.*
 
 During static analysis of a conditional part file _P_, the entire
@@ -562,9 +568,12 @@ same declaration.*
     signature of the same name in the direct superinterfaces of _D_. *The
     inherited implementation must be a valid implementation of n in D.*
   - No top-level declaration, import prefix, or imported declaration with
-    the basename of _n_ is in scope at an unconditional declaration of _D_.
-    *This would cause n to be shadowed by the member declaration for code
-    in the bodies of D members.*
+    the basename of _n_ is in scope at an unconditional declaration of _D_,
+    and no unconditional declaration of _D_ has the basename of _n_ as the
+    name of _D_ or as the name of a type parameter, constructor, static
+    member, or enum entry.
+    *This prevents shadowing n in member bodies of D and prevents name
+    collisions with declarations of D in unconditional files.*
 
   *In other words, a conditional part can override an inherited public
   instance member of a class or an enum when the override changes neither
@@ -590,12 +599,15 @@ same declaration.*
   of the following conditions holds:
   - _D_ is not an `extension type` nor a `mixin`, _D_ inherits a declared
     concrete implementation of _n_ *(not an implicitly induced
-    `noSuchMethod` forwarder)* in the unconditional files, and no top-level
+    `noSuchMethod` forwarder)* in the unconditional files, no top-level
     declaration or import prefix with the basename of _n_ is in scope at
-    an unconditional declaration of _D_.
-    *The last requirement ensures that an unqualified occurrence of the
+    an unconditional declaration of _D_, and no unconditional declaration of
+    _D_ has the basename of _n_ as the name of _D_ or as the name of a type
+    parameter, constructor, static member, or enum entry.
+    *The last two requirements ensure that an unqualified occurrence of the
     name in a member of an unconditional declaration of _D_ has the same
-    meaning whether or not the conditional part is included.*
+    meaning whether or not the conditional part is included, and that _n_
+    does not collide with declarations of _D_ in unconditional files.*
   - Neither _D_ nor any subtype of _D_ in the library has a public name or
     is aliased by a `typedef` with a public name in the library, no
     identifier whose basename is the basename of _n_ occurs in an
@@ -630,24 +642,38 @@ same declaration.*
     `mixin class`, or `enum` whose introductory declaration does not have
     the modifier `concrete`, or
   - _D_ is a constructor declaration whose introductory declaration neither
-    has the modifier `concrete` nor is a non-`const` `factory` constructor.
+    has the modifier `concrete` nor is a non-`const` `factory` constructor,
+    or the augmenting declaration is a redirecting `factory` constructor.
   *Consequently, an unmarked incomplete instance member in an unconditional
   file remains abstract in every configuration, an unmarked incomplete
-  generative constructor remains implicitly completed, and no `const`
+  generative constructor remains implicitly completed, no `const`
   constructor (generative or `factory`) can be completed in a conditional
-  part. Top-level, `static`, `extension`, `extension type`, and
-  non-`const` `factory` declarations cannot be abstract and may be
-  completed in a conditional part without `concrete`.*
+  part, and a non-`const` `factory` constructor must be completed with a
+  non-redirecting body rather than a redirection (so optional parameter
+  default-value checks on the unconditional files do not depend on whether
+  a conditional part redirects). Top-level, `static`, `extension`,
+  `extension type`, and non-`const` `factory` declarations cannot be
+  abstract and may be completed in a conditional part without `concrete`.*
 
 - It is a **compile-time error** for an augmenting declaration of a type _D_
   in a conditional part that augments an unconditional declaration to
-  declare a non-`abstract`, non-`external` instance variable if _D_ is a
-  `mixin`, a `mixin class`, or declares a `const` generative constructor.
+  declare a non-`abstract`, non-`external` instance variable if:
+  - _D_ is a `mixin`, a `mixin class`, or declares a `const` generative
+    constructor, or
+  - the variable is not `late`, has no initializing expression, is `final`
+    or has a potentially non-nullable type, and it is not the case that _D_
+    explicitly declares at least one non-redirecting generative constructor
+    in an unconditional file and every such constructor has the modifier
+    `concrete`.
   *A `mixin` or `mixin class` with an instance variable cannot be mixed
-  into a class with a `const` constructor, and adding an instance variable
+  into a class with a `const` constructor, adding an instance variable
   to a type with a `const` generative constructor can affect constant
-  evaluation in downstream code; any constant-valued field can be expressed
-  as a getter or `static const` variable instead.*
+  evaluation in downstream code (any constant-valued field can be expressed
+  as a getter or `static const` variable instead), and adding an
+  uninitialized `final` or potentially non-nullable instance variable when
+  _D_ has non-`concrete` or implicit generative constructors (or no
+  generative constructors at all) would cause initialization errors in the
+  unconditional files.*
 
 - It is a **compile-time error** for an augmenting `mixin` declaration in a
   conditional part that augments an unconditional declaration to contain a
@@ -703,14 +729,16 @@ of *L*.
   resolve to an introductory private declaration in a conditional part file, and
   no introductory private declaration in a conditional part file can conflict
   with, shadow, or add abstract members or `sealed` subtypes to declarations in
-  *L*<sub>*u*</sub>, all identifier resolution, field promotability, type
+  *L*<sub>*u*</sub>, all identifier resolution, property promotability, type
   inference, type checking, override checking, super-invocation checking,
   switch exhaustiveness checking, and constant evaluation in
   *L*<sub>*u*</sub> are completely determined by *L*<sub>*u*</sub> alone
-  (ignoring any conditional `part` directive). If *L*<sub>*u*</sub>
-  contains no conditional `part` directive, completeness of all
-  declarations in *L*<sub>*u*</sub> is also checked on *L*<sub>*u*</sub>
-  alone.
+  (ignoring any conditional `part` directive). Completeness of declarations
+  that cannot be completed in a conditional part *(such as `const`
+  constructors and `enum` declarations having at least one entry)* is
+  checked on *L*<sub>*u*</sub> alone; if *L*<sub>*u*</sub> contains no
+  conditional `part` directive, completeness of all other declarations in
+  *L*<sub>*u*</sub> is checked on *L*<sub>*u*</sub> alone as well.
 
 - Analyzing and compiling *L* in a compilation environment: With a given
   compilation environment, the conditional `part` directive *(if any)*
@@ -1172,7 +1200,10 @@ make the expression `Mode.slow` in `main.dart` correct with `p2.dart` only.
 >   signature as said inherited implementation, and as the combined member
 >   signature of the same name in the direct superinterfaces of _D_.
 > - No top-level declaration, import prefix, or imported declaration with
->   the basename of _n_ is in scope at an unconditional declaration of _D_.
+>   the basename of _n_ is in scope at an unconditional declaration of _D_,
+>   and no unconditional declaration of _D_ has the basename of _n_ as the
+>   name of _D_ or as the name of a type parameter, constructor, static
+>   member, or enum entry.
 
 ```dart
 // In 'l.dart'.
@@ -1283,9 +1314,11 @@ private member of `l.dart`.
 > of the following conditions holds:
 > - _D_ is not an `extension type` nor a `mixin`, _D_ inherits a declared
 >   concrete implementation of _n_ *(not an implicitly induced
->   `noSuchMethod` forwarder)* in the unconditional files, and no top-level
+>   `noSuchMethod` forwarder)* in the unconditional files, no top-level
 >   declaration or import prefix with the basename of _n_ is in scope at
->   an unconditional declaration of _D_.
+>   an unconditional declaration of _D_, and no unconditional declaration of
+>   _D_ has the basename of _n_ as the name of _D_ or as the name of a type
+>   parameter, constructor, static member, or enum entry.
 > - Neither _D_ nor any subtype of _D_ in the library has a public name or
 >   is aliased by a `typedef` with a public name in the library, no
 >   identifier whose basename is the basename of _n_ occurs in an
@@ -1422,7 +1455,8 @@ error depend on which part is selected.
 >   `mixin class`, or `enum` whose introductory declaration does not have
 >   the modifier `concrete`, or
 > - _D_ is a constructor declaration whose introductory declaration neither
->   has the modifier `concrete` nor is a non-`const` `factory` constructor.
+>   has the modifier `concrete` nor is a non-`const` `factory` constructor,
+>   or the augmenting declaration is a redirecting `factory` constructor.
 
 ```dart
 // In 'l.dart'.
@@ -1466,14 +1500,23 @@ selected, evaluating `Token(0)` fails because the assertion fails, causing
 a compile-time error in `main.dart`. Similarly, completing an unmarked
 non-`const` generative constructor in a conditional part would make field
 initialization checks on the unconditional files depend on which
-conditional part is selected.
+conditional part is selected, and completing an unconditional `factory`
+constructor with a redirecting `factory` constructor in a conditional part
+would make default-value checks on optional parameters in the unconditional
+files depend on which conditional part is selected.
 
-#### Instance variables of mixins and classes with constant constructors
+#### Instance variables in augmenting declarations
 
 > It is a **compile-time error** for an augmenting declaration of a type _D_
 > in a conditional part that augments an unconditional declaration to
-> declare a non-`abstract`, non-`external` instance variable if _D_ is a
-> `mixin`, a `mixin class`, or declares a `const` generative constructor.
+> declare a non-`abstract`, non-`external` instance variable if:
+> - _D_ is a `mixin`, a `mixin class`, or declares a `const` generative
+>   constructor, or
+> - the variable is not `late`, has no initializing expression, is `final`
+>   or has a potentially non-nullable type, and it is not the case that _D_
+>   explicitly declares at least one non-redirecting generative constructor
+>   in an unconditional file and every such constructor has the modifier
+>   `concrete`.
 
 ```dart
 // In 'l.dart'.
@@ -1526,6 +1569,15 @@ When `p1.dart` is selected, `Box<String>()` is a constant expression. When
 `p2.dart` is selected, evaluating `Box<String>()` attempts to initialize
 `_default` of type `String` with `0`, which fails and causes a compile-time
 error in `main.dart`.
+
+The second condition protects the unconditional files of the same library:
+if `l.dart` declares `class C { C() {} }` and `p2.dart` declares
+`augment class C { int _count; }`, then `_count` is uninitialized in `C()`,
+causing a compile-time error in `l.dart` only when `p2.dart` is selected.
+With the second condition, the error is reported in `p2.dart` unless every
+non-redirecting generative constructor of `C` in `l.dart` is marked
+`concrete` so that `p2.dart` can initialize `_count` in its augmenting
+constructor declarations.
 
 #### Super-invocations in mixins
 
