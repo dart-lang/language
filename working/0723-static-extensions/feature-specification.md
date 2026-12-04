@@ -41,7 +41,6 @@ existing class, mixin, enum, or extension type declaration.
 
 [issue 723]: https://github.com/dart-lang/language/issues/723
 
-
 This would allow static members and constructors to be added to
 existing declarations after the fact, including in situations where
 the user does not have the ability to directly edit the source code
@@ -343,7 +342,7 @@ on-declaration.
 
 It remains an error to declare a factory constructor in an extension
 using the old style syntax in which the constructor declaration
-incorporates the classname, e.g. `factory ClassName.named(...)`.
+incorporates the class name, e.g. `factory ClassName.named(...)`.
 
 *Such declarations may of course give rise to errors as usual, e.g., if a
 redirecting factory constructor redirects to a constructor that does not
@@ -979,7 +978,7 @@ type, if any, may induce implicitly provided type arguments as with
 references to normal constructors ("an implicit partial
 instantiation").  Coercion inference is performed using the downwards
 context `K`, exactly as if the reference were to a function whose type
-were the generic function type of the constructor reference (as
+were the fully generic function type of the constructor reference (as
 defined above).
 
 If this coercion inference process results in type arguments being
@@ -1081,7 +1080,7 @@ type parameters and return type of the static member*
 Invocations of redirecting factory constructors defined in extensions
 (including const invocations) are evaluated by evaluating an
 invocation of the underlying redirectee, with type arguments as
-provided by type inference, and term arguments as taken from the
+provided by type inference, and value arguments as taken from the
 declaration of the enclosing constructor as usual.
 
 Tearoffs of fully resolved constructors are treated as tearoffs of a
@@ -1096,7 +1095,7 @@ constructor is generic and no such coercion is present, then the
 reference evaluates to a reference to a generic static member as
 described above.
 
-### Changelog
+## Changelog
 
 1.3 - Oct 15, 2025
 
