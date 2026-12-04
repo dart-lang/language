@@ -881,17 +881,17 @@ TODO: Add missing expressions, handle cascades and left-hand sides accurately
   - Let `after(N) = after(E)`.
 
 - **Local variable declaration**: If `N` is a declaration of a single local
-  variable `x` with declared type `T` and no initializer (for example, `T x;`,
-  `final T x;`, or `var x;`, in which case `T` is `dynamic`), and `before(N) =
-  FlowModel(r, PI)`, then:
+  variable `x` with declared type `T` and no initializer expression (for
+  example, `T x;`, `final T x;`, or `var x;`, in which case `T` is `dynamic`),
+  and `before(N) = FlowModel(r, PI)`, then:
   - Let `after(N) = FlowModel(r, PI[x -> PromotionModel(T, [], [], false, true,
     false)])`.
 
   _The new variable starts out unpromoted, with no types of interest,
   definitely unassigned, and not write captured. If an enclosing scope declares
   a variable with the same name, `x` is nevertheless a different variable, so
-  the promotion model of the outer variable is unaffected, and applies again
-  once `x` goes out of scope._
+  the outer variable's promotion model is unaffected (it simply cannot be
+  referenced by name until `x` goes out of scope)._
 
   _A declaration that declares more than one variable is treated as a sequence
   of declarations, each declaring one of the variables (see **Closures and
