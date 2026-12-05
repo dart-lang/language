@@ -2,13 +2,13 @@
 
 Authors: rnystrom@google.com, jakemac@google.com, lrn@google.com, eernst@google.com
 
-Version: 1.47 (see [Changelog](#Changelog) at end)
+Version: 1.48 (see [Changelog](#Changelog) at end)
 
 Experiment flag: augmentations
 
-Augmentations allow splitting a declaration across multiple locations,
-both within a single file and across multiple files. They can add new top-level
-declarations, inject new members into classes, and provide bodies for functions.
+Augmentations allow splitting a declaration across multiple locations, both
+within a single file and across multiple files. Augmentations can inject
+new members into classes, provide bodies for functions, and more.
 
 ## Motivation
 
@@ -63,18 +63,18 @@ hand-authored class, or an author wants to add a method to a generated class,
 then the language is of little help. This proposal addresses that limitation by
 adding *augmentations*.
 
-### Augmentation declarations
+### Augmenting declarations
 
-A declaration marked with the modifier `augment` creates an *augmentation
+A declaration marked with the modifier `augment` creates an *augmenting
 declaration* (or just "augmentation"). In contrast, an unmarked declaration is
 an *introductory declaration*.
 
-An augmentation declaration doesn't create a new entity in the program. Instead,
-it adds to some existing introductory declaration with the same name.
-Augmentation declarations can affect types, functions, members, and almost any
-other kind of declaration in Dart. They can add members to classes, append
-values to enums, append types to `with` or `implements` clauses, fill in missing
-function bodies, etc.
+An augmenting declaration doesn't create a new entity in the program. Instead,
+it adds to some existing introductory declaration with the same name. Augmenting
+declarations can affect types, functions, members, and almost any other kind of
+declaration in Dart. They can add members to classes, append values to enums,
+append types to `with` or `implements` clauses, fill in missing function bodies,
+etc.
 
 An augmentation can be in the same file as the introductory declaration it
 applies to, or in separate part files, but they must both be in the same
@@ -341,23 +341,51 @@ variable declarations, because those aren't subject to augmentation.*
 
 ### Scoping
 
-It is already a **compile-time error** for multiple declarations to have the
-same name in the same scope. This error is checked *after* part files and
-augmentations have been applied. *In other words, it's an error to declare the
-same top-level name in a library and a part, the same top-level name in two
-parts, the same static or instance name inside an introductory declaration and
-an augmentation on that declaration, or the same static or instance name inside
-two augmentations of the same declaration.*
+Augmentations build a single semantic entity from multiple separate syntactic
+declarations. Because of part files, those syntactic declarations may occur in
+separate files. With parts-with-imports, those part files may have different
+things in scope. Thus, we need to be careful and precise with how augmentations
+interact with namespaces and scoping.
 
-#### Member namespaces
+First, restating some terminology from the language specification:
 
-The static and instance member namespaces for an augmented type or extension
-declaration include the declarations of all members in the introductory and
-augmenting declarations. Identifiers in the bodies of members are resolved
-against that complete merged namespace. *In other words, augmentations are
-applied before identifiers inside members are resolved.*
+*   A namespace maps a set of names to a set of values. For our purposes, those
+    values are declarations.
 
-*For example:*
+    A given name can only occur once in a namespace. It's already a
+    **compile-time error** to declare entries with the same name in the same
+    namespace.
+
+*   A scope has an associated namespace which controls the names defined in that
+    scope. A scope may be lexically nested inside another scope. A name is
+    "available" in a scope if the name is in the scope's namespace or the
+    namespace of one of the scope's enclosing scopes.
+
+    At any syntactic location in a program, there is a current scope which
+    controls how identifiers are lexically resolved at that location in the
+    program.
+
+An augmenting declaration does not introduce a new name into the surrounding
+scope's namespace. *Instead, it modifies the introductory declaration with the
+same name that is already in that namespace.*
+
+#### Body namespaces
+
+Prior to augmentations and parts-with-imports, there was a 1-1 mapping between
+scopes and namespaces. Every scope "owned" its own namespace which was not used
+by any other scope. In parts-with-imports, each part file has its own top-level
+scope whose namespace is the shared top-level declaration namespace, but whose
+enclosing scope contains that part file's own imports.
+
+Likewise, with augmentations, an introductory type or extension declaration
+introduces a body namespace. Every augmentation of that same type or extension
+shares that body namespace. Each syntactic declaration has its own body *scope*
+with a distinct enclosing scope for the part file where the declaration appears,
+but each of those body scopes shares the same body namespace.
+
+*That means that when resolving an identifier inside a member, all members
+declared by the introductory declaration and all augmentations are in scope. For
+example:*
 
 ```dart
 // Library "main.dart":
@@ -366,7 +394,7 @@ part 'other.dart';
 const name = 'top level';
 
 class C {
-  test() {
+  void test() {
     print(name);
   }
 }
@@ -384,12 +412,12 @@ augment class C {
 ```
 
 This program prints "member", not "top level". When `name` is resolved inside
-`test()` it walks up to the instance member scope for `C`. Since that scope
-contains the merged members of all applied augmentations, it finds the `name`
-getter added by the augmentation and uses that instead of continuing and
-finding the top level name.
+`test()` it walks up to the body scope for `C`. That scope's namespace includes
+the members from all augmentations, so resolution finds the `name` getter added
+by the augmentation and uses that instead of continuing and finding the top
+level name.
 
-You can visualize the namespace nesting sort of like this:
+You can visualize the scope nesting like this:
 
 ```
 main.dart               : other.dart
@@ -412,7 +440,7 @@ main.dart               : other.dart
            ^            :           ^
            |            :           |
 .-----------------------------------------------.
-| class C instance members:                     |
+| class C members:                              |
 | test()                                        |
 | name                                          |
 '-----------------------------------------------'
@@ -428,24 +456,72 @@ files. Each part file then has its own import scope (which are inherited by that
 part file's own further part files).
 
 The main library and all part files share and contribute to a single top-level
-declaration scope. Each type or extension declaration in there has a scope
-shared across introductory and augmenting declarations of that type or
+declaration namespace. Each type or extension declaration in there has a
+namespace shared across introductory and augmenting declarations of that type or
 extension.
 
 Then inside those types and extensions are scopes for the member bodies. Each
 member has its own scope. When resolving an identifier inside a member, we look
-in the member body, then up through the scopes whose declarations are merged
-from all of the augmentations and parts, then through the import scopes which
-may be different for each part file, and finally to the import scope of the main
-library.
+in the member body, then up through the scopes whose namespaces contain
+declarations from all of the augmentations and parts, then through the import
+scopes which may be different for each part file, and finally to the import
+scope of the main library.
+
+When an augmenting declaration adds a member to the introductory declaration's
+body namespace, this is _not_ a textual cut-and-paste that discards the original
+scope of the augmenting declaration. Every declaration retains the current scope
+where it was declared, regardless of which namespace it is added to. *For
+example:*
+
+```dart
+// Library "main.dart":
+import 'foo.dart' show name;
+
+part 'other.dart';
+
+class C {
+  void fromIntroductory() {
+    print(name);
+  }
+}
+
+main() {
+  C().fromIntroductory();
+  C().fromAugmentation();
+}
+
+// Part file "other.dart":
+part of 'main.dart';
+
+import 'bar.dart' show name;
+
+augment class C {
+  void fromAugmentation() {
+    print(name);
+  }
+}
+
+// Library "foo.dart":
+const name = 'foo';
+
+// Library "bar.dart":
+const name = 'bar';
+```
+
+*This program prints "foo" and then "bar". Even though `fromIntroductory()` and
+`fromAugmentation()` end up in the same body namespace, each of those method
+bodies retains its original scope which is enclosed by the scope for the file
+where that method is declared.*
 
 #### Primary constructor parameters
 
 When a class or enum has a primary constructor, the current scope of non-`late`
-instance variable initializers is the primary initializer scope. This is true
-even for instance variables declared in other augmentations. *In other words,
-again, augmentations are merged before references to identifiers are resolved.*
-*For example:*
+instance variable initializers is the primary initializer scope. Every primary
+initializer scope in the introductory declaration and augmenting declarations
+shares the same primary initializer namespace, but has that declaration's body
+scope as its enclosing scope. *In other words, primary constructor parameters
+are in scope in the initializers of all instance variables in all augmentations.
+For example:*
 
 ```dart
 // main.dart:
@@ -613,8 +689,8 @@ Those steps are ordered like so:
     `Object?` for bounds.
 
 3.  Omitted types and bounds in augmenting declarations are inherited from the
-    introductory declaration. Since an augmentation declaration must have types
-    in all of the same places as the introductory declaration, type inheritance
+    introductory declaration. Since an augmenting declaration must have types in
+    all of the same places as the introductory declaration, type inheritance
     from the introductory declaration is sufficient to fill in all omitted
     types. Downwards inference is applied to a variable declaration's
     initializer.
@@ -744,12 +820,9 @@ augmentation chain in order, then check that all the types agree.*
 
 ## Applying augmentations
 
-An augmentation declaration *D* is a declaration marked with the built-in
+An augmenting declaration *D* is a declaration marked with the built-in
 identifier `augment`. We add `augment` as a built-in identifier as a language
 versioned change, to avoid breaking pre-feature code.
-
-An augmentation declaration does not introduce a new name into the surrounding
-scope. *We could say that it attaches itself to the existing name.*
 
 *D* augments a declaration *I* with the same name and in the same augmentation
 context as *D*. There may be multiple augmentations in the augmentation context
@@ -1029,14 +1102,14 @@ augment class C with M2 implements I2 {}
 class C with M1, M2 implements I1, I2 {}
 ```
 
-Instance or static members defined in the body of the augmenting type,
-including enum values, are added to the instance or static namespace of the
-corresponding type in the introductory declaration. *In other words, the
-augmentation can add new members to an existing type.*
+Since an augmentation shares the same body namespace as the introductory
+declaration, an introductory member declared in the body of the augmenting
+declaration adds a new member to an existing type or extension. *This includes
+enum values.*
 
 An instance or static member inside a class-like declaration may itself be an
 augmentation. In that case, it augments the corresponding member (the
-introducing member with the same name) in the same augmentation context,
+introductory member with the same name) in the same augmentation context,
 according to the rules in the following subsections.
 
 It's a **compile-time** error if:
@@ -1570,10 +1643,10 @@ augmentations.
 
 ## Dynamic semantics
 
-The application of augmentation declarations to an augmented declaration
-produces something that looks and behaves like a single declaration: It has
-a single name, a single type or function signature, and it's what all
-references to the *name* refers to inside and outside of the library.
+The application of augmenting declarations to an augmented declaration produces
+something that looks and behaves like a single declaration: It has a single
+name, a single type or function signature, and it's what all references to the
+*name* refer to inside and outside of the library.
 
 Once this single semantic declaration has been derived by applying all
 augmentations to the introductory declaration in augmentation order, the
@@ -1627,6 +1700,10 @@ fully captured by that paragraph). It's probably safest to be pessimistic
 and assume the third point is always true.
 
 ## Changelog
+
+### 1.48
+
+*   Clarify how scoping interacts with applying augmentations.
 
 ### 1.47
 
