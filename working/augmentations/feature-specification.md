@@ -373,8 +373,8 @@ same name that is already in that namespace.*
 
 Prior to augmentations and parts-with-imports, there was a 1-1 mapping between
 scopes and namespaces. Every scope "owned" its own namespace which was not used
-by any other scope. In parts-with-imports, each part file has its own top-level
-scope whose namespace is the shared top-level declaration namespace, but whose
+by any other scope. In parts-with-imports, each part file has its own library
+scope whose namespace is the shared library declaration namespace, but whose
 enclosing scope contains that part file's own imports.
 
 Likewise, with augmentations, an introductory type or extension declaration
@@ -455,8 +455,8 @@ The main library file has an import scope which is inherited by all of the part
 files. Each part file then has its own import scope (which are inherited by that
 part file's own further part files).
 
-The main library and all part files share and contribute to a single top-level
-declaration namespace. Each type or extension declaration in there has a
+The main library and all part files share and contribute to a single library
+namespace. Each type or extension declaration in there has a
 namespace shared across introductory and augmenting declarations of that type or
 extension.
 
