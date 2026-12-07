@@ -108,14 +108,43 @@ inside list, set, and map literals:
 
 * **`do-while` elements**: Collection elements of the form
   `do element while (expression)` (and `do-while-case` elements) are excluded
-  from this specification. See [Alternatives considered](#alternatives-considered)
-  for a discussion of syntax and variable-binding considerations.
+  from this specification. See [Alternatives
+  considered](#alternatives-considered) for a discussion of syntax and
+  variable-binding considerations.
+
+### Feature matrix
+
+Excluding do-while brings to mind: what is the feature matrix in the Dart
+language for various control-flow constructs?
+
+|----------------------------|----|----------|------------------|---------------|
+|                            | If | For loop | While loop       | Do-while loop |
+| Boolean condition          | ✅ | ✅       | ✅               | ✅            |
+| Pattern-matching condition | ✅ | ❌       | Working proposal | ❌            |
+| Statement                  | ✅ | ✅       | ✅               | ✅            |
+| Collection element         | ✅ | ✅       | This proposal    | ❌            |
+
+This proposal and the preceding while-case proposal work to complete the 'While
+loop' column in this feature matrix. They specifically exclude adding 'Do-while
+loop' syntax anywhere.
+
+(The conditional expression and try/on/catch/finally statement are excluded
+here, as control-flow constructs, but there are also requests to allow each of
+those to use pattern-matching.)
+
+### Design choices
+
+I'll note for the busy reader that this spec is not very creative and not many
+choices were necessary. This spec leans hevily on the existing Paterns spec,
+the Unified Collections spec, and the working While-case Statement spec. The
+only non-obvious choices (in my opinion) concern do-while, and are found in the
+"Alternatives considered" section.
 
 ## Syntax
 
 This specification builds on the `element` grammar (including null-aware
 elements) and the `whileCondition` rule introduced by
-[While-case Statements][while-case]:
+[While-case Statements][while-case].
 
 ```bnf
 element ::= expressionElement
