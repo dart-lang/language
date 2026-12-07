@@ -69,12 +69,16 @@ A declaration marked with the modifier `augment` creates an *augmenting
 declaration* (or just "augmentation"). In contrast, an unmarked declaration is
 an *introductory declaration*.
 
+A *membered declaration* is a class, mixin class, mixin, enum, extension type,
+or extension declaration. *In other words, any kind of declaration that can
+contain member declarations.*
+
 An augmenting declaration doesn't create a new entity in the program. Instead,
 it adds to some existing introductory declaration with the same name. Augmenting
 declarations can affect types, functions, members, and almost any other kind of
-declaration in Dart. They can add members to classes, append values to enums,
-append types to `with` or `implements` clauses, fill in missing function bodies,
-etc.
+declaration in Dart. They can add members to membered declarations, append
+values to enums, append types to `with` or `implements` clauses, fill in missing
+function bodies, etc.
 
 An augmentation can be in the same file as the introductory declaration it
 applies to, or in separate part files, but they must both be in the same
@@ -331,7 +335,7 @@ some entity.
 * The augmentation context of a top-level declaration is the library and its
   associated tree of part files.
 
-* The augmentation context of a member declaration in a type or extension
+* The augmentation context of a member declaration in a membered
   declaration named *N* is the set of type declarations (introductory and
   augmenting) named *N* in the enclosing set of Dart files.
 
@@ -377,9 +381,9 @@ by any other scope. In parts-with-imports, each part file has its own library
 scope whose namespace is the shared library declaration namespace, but whose
 enclosing scope contains that part file's own imports.
 
-Likewise, with augmentations, an introductory type or extension declaration
-introduces a body namespace. Every augmentation of that same type or extension
-shares that body namespace. Each syntactic declaration has its own body *scope*
+Likewise, with augmentations, an introductory membered declaration introduces a
+body namespace. Every augmentation of that same membered declaration shares that
+body namespace. Each syntactic membered declaration has its own body *scope*
 with a distinct enclosing scope for the part file where the declaration appears,
 but each of those body scopes shares the same body namespace.
 
@@ -411,67 +415,17 @@ augment class C {
 }
 ```
 
-This program prints "member", not "top level". When `name` is resolved inside
+*This program prints "member", not "top level". When `name` is resolved inside
 `test()` it walks up to the body scope for `C`. That scope's namespace includes
 the members from all augmentations, so resolution finds the `name` getter added
 by the augmentation and uses that instead of continuing and finding the top
-level name.
+level name.*
 
-You can visualize the scope nesting like this:
-
-```
-main.dart               : other.dart
-                        :
-.-----------------------------------------------.
-| main.dart imports:                            |
-'-----------------------------------------------'
-           ^            :           ^
-           |            :           |
-           |            : .---------------------.
-           |            : | other.dart imports: |
-           |            : '---------------------'
-           |            :           ^
-           |            :           |
-.-----------------------------------------------.
-| top-level declarations:                       |
-| const name                                    |
-| class C                                       |
-'-----------------------------------------------'
-           ^            :           ^
-           |            :           |
-.-----------------------------------------------.
-| class C members:                              |
-| test()                                        |
-| name                                          |
-'-----------------------------------------------'
-           ^            :           ^
-           |            :           |
-.---------------------. : .---------------------.
-| test() body         | : | name body           |
-'---------------------' : '---------------------'
-```
-
-The main library file has an import scope which is inherited by all of the part
-files. Each part file then has its own import scope (which are inherited by that
-part file's own further part files).
-
-The main library and all part files share and contribute to a single library
-namespace. Each type or extension declaration in there has a
-namespace shared across introductory and augmenting declarations of that type or
-extension.
-
-Then inside those types and extensions are scopes for the member bodies. Each
-member has its own scope. When resolving an identifier inside a member, we look
-in the member body, then up through the scopes whose namespaces contain
-declarations from all of the augmentations and parts, then through the import
-scopes which may be different for each part file, and finally to the import
-scope of the main library.
-
-When an augmenting declaration adds a member to the introductory declaration's
-body namespace, this is _not_ a textual cut-and-paste that discards the original
-scope of the augmenting declaration. Every declaration retains the current scope
-where it was declared, regardless of which namespace it is added to. *For
-example:*
+For each member in a syntactic membered declaration, the current scope is the
+enclosing membered declaration's scope. *In other words, every member
+declaration retains the lexical scope where it was declared, regardless of which
+namespace it is added to. Augmentation is _not_ a textual cut-and-paste that
+discards the original scope of the augmenting declaration. For example:*
 
 ```dart
 // Library "main.dart":
@@ -512,6 +466,55 @@ const name = 'bar';
 `fromAugmentation()` end up in the same body namespace, each of those method
 bodies retains its original scope which is enclosed by the scope for the file
 where that method is declared.*
+
+*You can visualize the scope nesting like this:*
+
+```
+main.dart               : other.dart
+                        :
+.-----------------------------------------------.
+| main.dart imports:                            |
+'-----------------------------------------------'
+           ^            :           ^
+           |            :           |
+           |            : .---------------------.
+           |            : | other.dart imports: |
+           |            : '---------------------'
+           |            :           ^
+           |            :           |
+.-----------------------------------------------.
+| top-level declarations:                       |
+| const name                                    |
+| class C                                       |
+'-----------------------------------------------'
+           ^            :           ^
+           |            :           |
+.-----------------------------------------------.
+| class C members:                              |
+| test()                                        |
+| name                                          |
+'-----------------------------------------------'
+           ^            :           ^
+           |            :           |
+.---------------------. : .---------------------.
+| test() body         | : | name body           |
+'---------------------' : '---------------------'
+```
+
+*The main library file has an import scope which is inherited by all of the part
+files. Each part file then has its own import scope (which are inherited by that
+part file's own further part files).*
+
+*The main library and all part files share and contribute to a single library
+namespace. Each membered declaration in there has a namespace shared across
+introductory and augmenting declarations of that membered declaration.*
+
+*Then inside those membered declarations are scopes for the member bodies. Each
+member has its own scope. When resolving an identifier inside a member, we look
+in the member body, then up through the scopes whose namespaces contain
+declarations from all of the augmentations and parts, then through the import
+scopes which may be different for each part file, and finally to the import
+scope of the main library.*
 
 #### Primary constructor parameters
 
@@ -1070,8 +1073,7 @@ main() {
 
 ### Augmenting membered declarations
 
-A class, enum, extension, extension type, mixin, or mixin class declaration
-can be marked with an `augment` modifier:
+A membered declaration can be marked with an `augment` modifier:
 
 ```dart
 augment class SomeClass {
@@ -1104,10 +1106,10 @@ class C with M1, M2 implements I1, I2 {}
 
 Since an augmentation shares the same body namespace as the introductory
 declaration, an introductory member declared in the body of the augmenting
-declaration adds a new member to an existing type or extension. *This includes
-enum values.*
+declaration adds a new member to an existing membered declaration. *This
+includes enum values.*
 
-An instance or static member inside a class-like declaration may itself be an
+An instance or static member inside a membered declaration may itself be an
 augmentation. In that case, it augments the corresponding member (the
 introductory member with the same name) in the same augmentation context,
 according to the rules in the following subsections.
