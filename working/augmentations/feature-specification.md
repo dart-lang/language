@@ -74,7 +74,8 @@ or extension declaration. *In other words, any kind of declaration that can
 contain member declarations.*
 
 An augmenting declaration doesn't create a new entity in the program. Instead,
-it adds to some existing introductory declaration with the same name. Augmenting
+the introductory declaration and all augmenting declarations define a single
+entity which is bound to the declared name in the namespace. Augmenting
 declarations can affect types, functions, members, and almost any other kind of
 declaration in Dart. They can add members to membered declarations, append
 values to enums, append types to `with` or `implements` clauses, fill in missing
