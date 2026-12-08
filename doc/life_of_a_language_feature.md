@@ -107,6 +107,17 @@ Proposals may be iterated on in-place.
 For smaller and non-controversial features, we will sometimes skip this step and
 proceed directly to the [Acceptance](#acceptance) phase.
 
+### Feature specification
+
+The 'feature specification' is **a single canonical writeup of the language
+feature** which serves as the implementation reference. The feature
+specification should follow the [Proposal Checklist](https://github.com/dart-lang/language/blob/main/doc/life_of_a_language_feature.md#proposal-checklist).
+
+Once we've chosen a specification, we'll update it throughout the implementation
+process. For example, we could add new information to the specification if we
+encounter edge-cases we didn't think of initially or remove parts of it if a
+certain behavior isn't feasible to implement.
+
 ### External (outside of the language team) feedback
 
 We use the Github issue tracker as the primary place for accepting feedback on
@@ -122,21 +133,37 @@ feedback on significant changes.
 If consensus is reached on a specific proposal and we decide to accept it, a
 member of the language team will be chosen to shepherd the implementation.
 
-The implementation will be tracked via two artifacts:
+### RFC
 
-  - The feature specification document
-  - The feature project
+File an RFC as soon as the language team decides they want to invest in
+implementing the feature and before socializing it with the wider team in the
+form of kick-off meetings, project/issue creation, and implementation
+discussion.
 
-### Feature specification
+This is the final approval before the feature leaves the language team. See
+[RFC 0001](https://github.com/dart-lang/rfc/blob/main/rfcs/0001/0001_RFC_process.md#language-evolution-process) for the full process.
 
-The 'feature specification' is **a single canonical writeup of the language
-feature** which serves as the implementation reference. The feature
-specification should follow the [Proposal Checklist](https://github.com/dart-lang/language/blob/main/doc/life_of_a_language_feature.md#proposal-checklist).
-
-Once we've chosen a specification, we'll update it throughout the implementation
-process. For example, we could add new information to the specification if we
-encounter edge-cases we didn't think of initially or remove parts of it if a
-certain behavior isn't feasible to implement.
+- [ ] Copy [the RFC template](https://github.com/dart-lang/rfc/blob/main/rfcs/0000_TEMPLATE.md)
+      to `rfcs/0000_<feature-name>/0000_<feature-name>.md` in the
+      [Dart RFC repository](https://dart.googlesource.com/rfc/), keeping `0000`
+      as a placeholder, and upload a Gerrit CL.
+- [ ] Summarize the feature at a high level, similar to a `CHANGELOG.md` entry,
+      covering the general aspects of the feature, and any breaking changes.
+  - [ ] Include a link to the feature specification, the original feature
+        request issue, and who participated as a stakeholder.
+- [ ] Use the facilitated RFC process by CCing
+      technical-council-public@dartlang.org on the CL so the Dart Technical
+      Council (DTC) can assign a facilitator.
+- [ ] Work through the discussion phase on the CL with the facilitator and
+      stakeholders. If all relevant stakeholders were already involved during
+      design and discussions have settled, the facilitator may suggest skipping
+      discussion and entering the Final Comment Period (FCP) directly.
+- [ ] Complete the FCP, which lasts at least 7 days, and wait for the DTC's
+      decision.
+- [ ] Once decided, update the filename and title with the RFC number assigned
+      by the facilitator on the CL, and land the CL after receiving
+      `Code-Review +1`.
+- [ ] Link the RFC from the meta implementation issue.
 
 ### Feature project
 
@@ -166,38 +193,6 @@ This issue must contain links to:
 
 > [!NOTE]
 > Once you're done making the implementation issue, copy the link of the issue and add it to the [Dash Feature Tracker board](https://github.com/orgs/flutter/projects/82/views/1).
-
-## RFC
-
-For new language features, the shepherd files an intent-to-implement-and-ship
-RFC after the feature specification is accepted and before delegating work to
-implementation teams. See [RFC 0001](https://github.com/dart-lang/rfc/blob/main/rfcs/0001/0001_RFC_process.md#language-evolution-process)
-for the full process.
-
-Exact timing depends on how complex and cross-cutting the feature is, and how
-likely it is to be rejected during RFC review. For complex features, file it as
-soon as the design has mostly settled.
-
-- [ ] Copy [the RFC template](https://github.com/dart-lang/rfc/blob/main/rfcs/0000_TEMPLATE.md)
-      to `rfcs/0000_<feature-name>/0000_<feature-name>.md` in the
-      [Dart RFC repository](https://dart.googlesource.com/rfc/), keeping `0000`
-      as a placeholder, and upload a Gerrit CL.
-- [ ] Describe the feature and the outcome of the team's discussions.
-  - [ ] Include a link to the feature specification, the original feature
-        request issue, and who participated as a stakeholder.
-- [ ] Use the facilitated RFC process by CCing
-      technical-council-public@dartlang.org on the CL so the Dart Technical
-      Council (DTC) can assign a facilitator.
-- [ ] Work through the discussion phase on the CL with the facilitator and
-      stakeholders. If all relevant stakeholders were already involved during
-      design and discussions have settled, the facilitator may suggest skipping
-      discussion and entering the Final Comment Period (FCP) directly.
-- [ ] Complete the FCP, which lasts at least 7 days, and wait for the DTC's
-      decision.
-- [ ] Once decided, update the filename and title with the RFC number assigned
-      by the facilitator on the CL, and land the CL after receiving
-      `Code-Review +1`.
-- [ ] Link the RFC from the meta implementation issue.
 
 ## Team communication
 
@@ -378,10 +373,9 @@ and [this analysis server doc](https://github.com/dart-lang/sdk/blob/main/pkg/an
 the spec. If so, create a new issue, add the feature label to it, and cc
 @dart-lang/language-team to discuss if we should make any changes in the
 specification.
-- Update the RFC status when implementation starts. If implementation forces
-  design changes, send a CL revising the RFC with the original stakeholders and
-  DTC facilitator CCed. Small revisions need review from someone with relevant
-  context; large revisions repeat discussion and the Final Comment Period.
+- If the implementation changes the high-level behavior or the breaking changes
+summarized in the RFC, send a CL revising the RFC with the original stakeholder
+and DTC facilitator CCed.
 
 > [!NOTE]
 > Remember that making a language feature is a two way street between the spec
