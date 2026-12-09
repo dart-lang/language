@@ -959,11 +959,11 @@ In each example, `p1.dart` satisfies every rule, and `p2.dart` violates the
 rule under consideration and no other rule. Without that rule, `l.dart` has
 no compile-time errors with `p1.dart` and no compile-time errors with
 `p2.dart`, but the static analysis of `main.dart` depends on which part is
-selected. *The rule about incomplete introductory instance members is an
-exception, as explained below, and several secondary conditions noted in the
-explanations likewise protect the unconditional files of `l.dart` itself.*
+selected. *The rule 'Introduce incomplete member' is an exception, as
+explained below, and several secondary conditions noted in the explanations
+likewise protect the unconditional files of `l.dart` itself.*
 
-#### Export directives
+#### Export
 
 > It is a **compile-time error** for a conditional part to contain an
 > `export` directive.
@@ -983,7 +983,7 @@ When `p2.dart` is selected, the exported namespace of `l.dart` contains
 `extraValue`, and `useExtra` has no errors. When `p1.dart` is selected,
 `extraValue` is an undefined name in `main.dart`.
 
-#### Public top-level declarations
+#### Introduce top-level public
 
 > It is a **compile-time error** for a conditional part to contain an
 > introductory top-level declaration with a public name.
@@ -1000,117 +1000,61 @@ int usePublicHelper() => publicHelper();
 Hence `usePublicHelper` has no errors with `p2.dart`, and it invokes an
 undefined function with `p1.dart`.
 
-#### Private declarations whose name occurs in an unconditional file
+#### Default value, super-parameter
 
-> It is a **compile-time error** for a conditional part _F_ to contain an
-> introductory declaration _D_ whose name _n_ is private, unless one of the
-> following conditions hold:
-> - No name whose basename is the basename of _n_ occurs in an
->   unconditional file in the file tree of the enclosing library.
-> - The declaration _D_ is an overriding declaration with the same
->   member signature as the combined member signature _s_ of the same name
->   in the direct superinterfaces of the enclosing type-introducing
->   declaration _D_<sub>t</sub>. Moreover, if _D_<sub>t</sub> inherits an
->   implementation of _n_ then it must have the same signature as _D_, and
->   _D_ must be complete, or it must be completed by an augmentation in the
->   same conditional part file _F_ or in a file in the file tree under _F_.
+> It is a **compile-time error** for an augmenting declaration in a
+> conditional part that augments a declaration in an unconditional file to
+> specify a default value for an optional formal parameter, or (for a
+> generative constructor) to declare an optional formal parameter as a
+> super-parameter (`super.p`).
 
 ```dart
 // In 'l.dart'.
-class A {
-  int _value() => 1;
+class Parent {
+  final int? value;
+  concrete Parent([int? value]);
 }
 
-class B extends A {
-  late final x = _value();
+// In 'p1.dart'.
+augment class Parent {
+  augment Parent([this.value]);
 }
 
 // In 'p2.dart'.
-String _value() => 'two';
-
-// In 'main.dart'.
-int useX(B b) => b.x;
-```
-
-The name `_value` occurs in `l.dart`, and the declaration in `p2.dart` is
-not an overriding declaration. When `p1.dart` is selected, `_value()` in
-`B` invokes the inherited method `A._value`, so `B.x` has the inferred type
-`int`, and `useX` has no errors. When `p2.dart` is selected, the lexical
-lookup of `_value` in the body of `B` finds the top-level function, so
-`B.x` has the inferred type `String`, and `useX` has a compile-time error.
-
-The rule has an exception for an overriding private declaration, whose
-requirements are needed for the following reasons:
-
-- The declaration _D_ must have the same member signature as the combined
-  member signature _s_ in the direct superinterfaces of _D_<sub>t</sub>.
-  Assume that `l.dart` declares `class A { num _value() => 1.5; }`,
-  `class B extends A {}`, and `final x = B()._value();`, and `p2.dart`
-  declares `augment class B { @override int _value() => 1; }`. This
-  satisfies the rule about private instance members because `B` inherits
-  concrete `A._value` and no top-level `_value` is in scope. However, `x`
-  has the inferred type `num` with `p1.dart` and `int` with `p2.dart`, so
-  `int useX() => x;` in `main.dart` has a compile-time error with `p1.dart`
-  only.
-
-- If _D_<sub>t</sub> inherits an implementation of _n_ then it must have
-  the same signature as _D_. Assume that `l.dart` declares
-  `class A { num _value() => 1.5; }`,
-  `abstract interface class I { int _value(); }`,
-  `abstract class B extends A implements I {}`, and
-  `class C extends B { @override int _value() => 1; late final x = super._value(); }`,
-  and `p2.dart` declares
-  `augment abstract class B { @override int _value() => 1; }`. Here
-  `B._value` matches the combined member signature `int _value()` of `B`'s
-  direct superinterfaces and satisfies the rule about private instance
-  members. However, `super._value()` in `C` invokes `A._value` with
-  `p1.dart` and `B._value` with `p2.dart`, so `C.x` has the inferred type
-  `num` with `p1.dart` and `int` with `p2.dart`, and `int useX(C c) => c.x;`
-  in `main.dart` has a compile-time error with `p1.dart` only.
-
-- _D_ must be complete, or completed in _F_ or a file under _F_, so that
-  an overriding declaration in a conditional part cannot leave the member
-  abstract.
-
-#### Introductory instance members of extensions
-
-> It is a **compile-time error** for an `extension` declaration in a
-> conditional part *(whether introductory or augmenting)* to contain an
-> introductory instance member declaration whose name is public, or whose
-> name is private and has the same basename as a name occurring in an
-> unconditional file in the file tree of the enclosing library.
-
-```dart
-// In 'l.dart'.
-extension ObjectTag on Object {
-  num get tag => 1.5;
-}
-
-final taggedValue = 'hello'.tag;
-
-// In 'p2.dart'.
-extension _StringTag on String {
-  int get tag => 1;
+augment class Parent {
+  augment Parent([this.value = 0]);
 }
 
 // In 'main.dart'.
-int useTagged() => taggedValue;
+class Child extends Parent {
+  Child([int super.value]);
+}
 ```
 
-When `p1.dart` is selected, `'hello'.tag` invokes `ObjectTag.tag`, so
-`taggedValue` has the inferred type `num`, and `useTagged` has a
-compile-time error. When `p2.dart` is selected, `_StringTag` is more
-specific than `ObjectTag`, `'hello'.tag` invokes `_StringTag.tag`, so
-`taggedValue` has the inferred type `int`, and `useTagged` has no errors.
-The same issue arises when the unconditional file resolves an extension
-implicitly via an object pattern (`switch ('hello') { String(:final tag) =>
-tag }`), a function expression invocation (`'hello'()`), an operator
-expression (`box + 1`), or a relational pattern, when both extensions
-declare a private member `_tag` whose basename occurs in `l.dart`, or when
-`p2.dart` declares an empty `extension _StringTag on String {}` and adds
-`int get tag => 1;` in `augment extension _StringTag`.
+The super-parameter `int super.value` in `Child` specifies no default
+value, so it obtains the default value of the corresponding parameter of
+`Parent`, if that value has the type `int`. When `p2.dart` is selected, the
+default value is `0`, and `Child` has no errors. When `p1.dart` is
+selected, the default value is `null`, and `Child` has a compile-time error
+because an optional parameter of type `int` has no default value.
 
-#### Superinterfaces of augmented type declarations
+The same difference arises with a super-parameter. Assume that `Parent`
+has a superclass `GrandParent` whose constructor has the parameter list
+`([this.value = 0])`, `p1.dart` contains
+`augment Parent([int? value]) : super(value);`, and `p2.dart` contains
+`augment Parent([super.value]);`. In this case the parameter of `Parent`
+has the default value `0` with `p2.dart`, and `null` with `p1.dart`.
+
+For top-level functions, `factory` constructors, and member declarations,
+default values are disallowed so that unconditional files can be analyzed
+without inspecting conditional parts: if `l.dart` declares a class
+`Service` with `concrete void run([int timeout]);`, a `factory`
+constructor `factory Service([int timeout]);`, or a top-level function
+`void run([int timeout]);`, then allowing `p2.dart` to specify a default
+value `= 10` while `p1.dart` omits it would make the missing-default-value
+error depend on which part is selected.
+
+#### Superinterface
 
 > It is a **compile-time error** for an augmenting type introducing
 > declaration in a conditional part that augments an unconditional
@@ -1133,14 +1077,14 @@ Printable asPrintable(Item item) => item;
 `asPrintable` has no errors with `p2.dart`, and it has a compile-time error
 with `p1.dart`.
 
-#### Direct subtypes of sealed types
+#### Sealed
 
 > It is a **compile-time error** for a type introducing declaration in a
 > conditional part, whether introductory or augmenting, to have a `sealed`
 > class or a `sealed` mixin declared in an unconditional file as a direct
 > superinterface, or as a direct superinterface of a mixin application
 > introduced by the declaration *(that is, as the superclass or an applied
-> mixin in a `with` clause)*.
+> list of mixins in a `with` clause)*.
 
 ```dart
 // In 'l.dart'.
@@ -1166,7 +1110,7 @@ expression has a compile-time error because it is not exhaustive. Moreover,
 _M {}`, where `Response` is a direct superinterface of the anonymous mixin
 application `Response with _M`.
 
-#### Enum entries
+#### Enum entry
 
 > It is a **compile-time error** for an augmenting `enum` declaration in a
 > conditional part that augments an unconditional declaration to declare
@@ -1192,7 +1136,33 @@ it is not exhaustive. The entry has a private name in order to show that
 the rule is needed for every entry. A public entry `slow` would in addition
 make the expression `Mode.slow` in `main.dart` correct with `p2.dart` only.
 
-#### Public members and constructors
+#### Eliminate default constructor
+
+> It is a **compile-time error** for an augmenting declaration _D_ of a
+> `class`, `mixin class`, or `enum` in a conditional part that augments an
+> unconditional declaration to contain an introductory constructor
+> declaration if _D_ does not explicitly declare any constructor in an
+> unconditional file.
+
+```dart
+// In 'l.dart'.
+class Widget {}
+
+// In 'p2.dart'.
+augment class Widget {
+  Widget._internal();
+}
+
+// In 'main.dart'.
+Widget makeWidget() => Widget();
+```
+
+When `p1.dart` is selected, `Widget` declares no constructors, so it has a
+default constructor, and `makeWidget` has no errors. When `p2.dart` is
+selected, `Widget` declares a constructor, so it has no default
+constructor, and `Widget()` is a compile-time error.
+
+#### Introduce member
 
 > It is a **compile-time error** for an augmenting membered declaration _D_
 > in a conditional part that augments an unconditional declaration to
@@ -1293,7 +1263,7 @@ reasons:
   whereas adding an overriding member with that name to `D` in `p2.dart`
   causes a name-collision compile-time error in `l.dart`.
 
-#### Incomplete introductory instance members
+#### Introduce incomplete member
 
 > It is a **compile-time error** for an augmenting declaration in a
 > conditional part that augments an unconditional declaration to contain
@@ -1324,7 +1294,7 @@ inspecting its conditional parts. With the rule, the error is reported in
 subclass of `Shape` in another library is not required to implement a
 private member of `l.dart`.
 
-#### Private instance members
+#### Introduce private member
 
 > It is a **compile-time error** for an augmenting declaration _D_ in a
 > conditional part that augments an unconditional declaration to contain an
@@ -1400,7 +1370,7 @@ can be sufficient to cause an error in `l.dart` or in another library:
 
 - The first condition requires a declared concrete implementation rather
   than an implicitly induced `noSuchMethod` forwarder, for the same reason
-  as in 'Public members and constructors' above: if `l.dart` declares
+  as in 'Introduce member' above: if `l.dart` declares
   `abstract interface class _I { void _foo(int x); }`,
   `class _S implements _I { @override dynamic noSuchMethod(Invocation i) => null; }`,
   `class _D extends _S {}`,
@@ -1435,61 +1405,191 @@ can be sufficient to cause an error in `l.dart` or in another library:
   `B`, causing a missing-implementation compile-time error on `B` in
   `l.dart`.
 
-#### Default values and super-parameters
+#### Introduce extension member
 
-> It is a **compile-time error** for an augmenting declaration in a
-> conditional part that augments a declaration in an unconditional file to
-> specify a default value for an optional formal parameter, or (for a
-> generative constructor) to declare an optional formal parameter as a
-> super-parameter (`super.p`).
+> It is a **compile-time error** for an `extension` declaration in a
+> conditional part *(whether introductory or augmenting)* to contain an
+> introductory instance member declaration whose name is public, or whose
+> name is private and has the same basename as a name occurring in an
+> unconditional file in the file tree of the enclosing library.
 
 ```dart
 // In 'l.dart'.
-class Parent {
-  final int? value;
-  concrete Parent([int? value]);
+extension ObjectTag on Object {
+  num get tag => 1.5;
 }
 
-// In 'p1.dart'.
-augment class Parent {
-  augment Parent([this.value]);
-}
+final taggedValue = 'hello'.tag;
 
 // In 'p2.dart'.
-augment class Parent {
-  augment Parent([this.value = 0]);
+extension _StringTag on String {
+  int get tag => 1;
 }
 
 // In 'main.dart'.
-class Child extends Parent {
-  Child([int super.value]);
-}
+int useTagged() => taggedValue;
 ```
 
-The super-parameter `int super.value` in `Child` specifies no default
-value, so it obtains the default value of the corresponding parameter of
-`Parent`, if that value has the type `int`. When `p2.dart` is selected, the
-default value is `0`, and `Child` has no errors. When `p1.dart` is
-selected, the default value is `null`, and `Child` has a compile-time error
-because an optional parameter of type `int` has no default value.
+When `p1.dart` is selected, `'hello'.tag` invokes `ObjectTag.tag`, so
+`taggedValue` has the inferred type `num`, and `useTagged` has a
+compile-time error. When `p2.dart` is selected, `_StringTag` is more
+specific than `ObjectTag`, `'hello'.tag` invokes `_StringTag.tag`, so
+`taggedValue` has the inferred type `int`, and `useTagged` has no errors.
+The same issue arises when the unconditional file resolves an extension
+implicitly via an object pattern (`switch ('hello') { String(:final tag) =>
+tag }`), a function expression invocation (`'hello'()`), an operator
+expression (`box + 1`), or a relational pattern, when both extensions
+declare a private member `_tag` whose basename occurs in `l.dart`, or when
+`p2.dart` declares an empty `extension _StringTag on String {}` and adds
+`int get tag => 1;` in `augment extension _StringTag`.
 
-The same difference arises with a super-parameter. Assume that `Parent`
-has a superclass `GrandParent` whose constructor has the parameter list
-`([this.value = 0])`, `p1.dart` contains
-`augment Parent([int? value]) : super(value);`, and `p2.dart` contains
-`augment Parent([super.value]);`. In this case the parameter of `Parent`
-has the default value `0` with `p2.dart`, and `null` with `p1.dart`.
+#### Add instance variable
 
-For top-level functions, `factory` constructors, and member declarations,
-default values are disallowed so that unconditional files can be analyzed
-without inspecting conditional parts: if `l.dart` declares a class
-`Service` with `concrete void run([int timeout]);`, a `factory`
-constructor `factory Service([int timeout]);`, or a top-level function
-`void run([int timeout]);`, then allowing `p2.dart` to specify a default
-value `= 10` while `p1.dart` omits it would make the missing-default-value
-error depend on which part is selected.
+> It is a **compile-time error** for an augmenting declaration of a type _D_
+> in a conditional part that augments an unconditional declaration to
+> declare a non-`abstract`, non-`external` instance variable if:
+> - _D_ is a `mixin`, a `mixin class`, or declares a `const` generative
+>   constructor, or
+> - the variable is not `late`, has no initializing expression, is `final`
+>   or has a potentially non-nullable type, and it is not the case that _D_
+>   explicitly declares at least one non-redirecting generative constructor
+>   in an unconditional file and every such constructor has the modifier
+>   `concrete`.
 
-#### Completing unconditional instance members and constructors
+```dart
+// In 'l.dart'.
+mixin Counter {
+  concrete int get count;
+}
+
+class Box<T> {
+  const Box();
+}
+
+// In 'p1.dart'.
+augment mixin Counter {
+  augment int get count => 0;
+}
+
+// In 'p2.dart'.
+const dynamic _zero = 0;
+
+augment mixin Counter {
+  augment final int count = 0;
+}
+
+augment class Box<T> {
+  final T _default = _zero;
+}
+
+// In 'main.dart'.
+class Tally with Counter {
+  const Tally();
+}
+
+const box = Box<String>();
+```
+
+The constructor `const Tally()` invokes a forwarding constructor of the
+mixin application `Object with Counter`, and that constructor is constant
+only if `Counter` declares no instance variables (the same applies when
+applying a `mixin class`). When `p1.dart` is selected, `Counter` declares
+no instance variables, and `Tally` has no errors. When `p2.dart` is
+selected, `Counter` declares the instance variable `count`, and
+`const Tally()` is a compile-time error.
+
+For `Box`, `_default` satisfies the rule 'Introduce private member' because
+`Box` is not a `mixin` or `mixin class`, `_default` does not occur in
+`l.dart`, and no other augmented type declares `_default`. Moreover,
+`_zero` is a constant expression of type `dynamic`, so without this rule
+`l.dart` has no compile-time errors with either `p1.dart` or `p2.dart`.
+When `p1.dart` is selected, `Box<String>()` is a constant expression. When
+`p2.dart` is selected, evaluating `Box<String>()` attempts to initialize
+`_default` of type `String` with `0`, which fails and causes a compile-time
+error in `main.dart`.
+
+The second condition protects the unconditional files of the same library:
+if `l.dart` declares `class C { C() {} }` and `p2.dart` declares
+`augment class C { int _count; }`, then `_count` is uninitialized in `C()`,
+causing a compile-time error in `l.dart` only when `p2.dart` is selected.
+With the second condition, the error is reported in `p2.dart` unless every
+non-redirecting generative constructor of `C` in `l.dart` is marked
+`concrete` so that `p2.dart` can initialize `_count` in its augmenting
+constructor declarations.
+
+#### Private
+
+> It is a **compile-time error** for a conditional part _F_ to contain an
+> introductory declaration _D_ whose name _n_ is private, unless one of the
+> following conditions hold:
+> - No name whose basename is the basename of _n_ occurs in an
+>   unconditional file in the file tree of the enclosing library.
+> - The declaration _D_ is an overriding declaration with the same
+>   member signature as the combined member signature _s_ of the same name
+>   in the direct superinterfaces of the enclosing type-introducing
+>   declaration _D_<sub>t</sub>. Moreover, if _D_<sub>t</sub> inherits an
+>   implementation of _n_ then it must have the same signature as _D_, and
+>   _D_ must be complete, or it must be completed by an augmentation in the
+>   same conditional part file _F_ or in a file in the file tree under _F_.
+
+```dart
+// In 'l.dart'.
+class A {
+  int _value() => 1;
+}
+
+class B extends A {
+  late final x = _value();
+}
+
+// In 'p2.dart'.
+String _value() => 'two';
+
+// In 'main.dart'.
+int useX(B b) => b.x;
+```
+
+The name `_value` occurs in `l.dart`, and the declaration in `p2.dart` is
+not an overriding declaration. When `p1.dart` is selected, `_value()` in
+`B` invokes the inherited method `A._value`, so `B.x` has the inferred type
+`int`, and `useX` has no errors. When `p2.dart` is selected, the lexical
+lookup of `_value` in the body of `B` finds the top-level function, so
+`B.x` has the inferred type `String`, and `useX` has a compile-time error.
+
+The rule has an exception for an overriding private declaration, whose
+requirements are needed for the following reasons:
+
+- The declaration _D_ must have the same member signature as the combined
+  member signature _s_ in the direct superinterfaces of _D_<sub>t</sub>.
+  Assume that `l.dart` declares `class A { num _value() => 1.5; }`,
+  `class B extends A {}`, and `final x = B()._value();`, and `p2.dart`
+  declares `augment class B { @override int _value() => 1; }`. This
+  satisfies the rule 'Introduce private member' because `B` inherits
+  concrete `A._value` and no top-level `_value` is in scope. However, `x`
+  has the inferred type `num` with `p1.dart` and `int` with `p2.dart`, so
+  `int useX() => x;` in `main.dart` has a compile-time error with `p1.dart`
+  only.
+
+- If _D_<sub>t</sub> inherits an implementation of _n_ then it must have
+  the same signature as _D_. Assume that `l.dart` declares
+  `class A { num _value() => 1.5; }`,
+  `abstract interface class I { int _value(); }`,
+  `abstract class B extends A implements I {}`, and
+  `class C extends B { @override int _value() => 1; late final x = super._value(); }`,
+  and `p2.dart` declares
+  `augment abstract class B { @override int _value() => 1; }`. Here
+  `B._value` matches the combined member signature `int _value()` of `B`'s
+  direct superinterfaces and satisfies the rule 'Introduce private member'.
+  However, `super._value()` in `C` invokes `A._value` with `p1.dart` and
+  `B._value` with `p2.dart`, so `C.x` has the inferred type `num` with
+  `p1.dart` and `int` with `p2.dart`, and `int useX(C c) => c.x;` in
+  `main.dart` has a compile-time error with `p1.dart` only.
+
+- _D_ must be complete, or completed in _F_ or a file under _F_, so that
+  an overriding declaration in a conditional part cannot leave the member
+  abstract.
+
+#### Disruptive completion
 
 > It is a **compile-time error** for an augmenting declaration in a
 > conditional part that augments an unconditional declaration _D_ to be
@@ -1549,81 +1649,7 @@ constructor with a redirecting `factory` constructor in a conditional part
 would make default-value checks on optional parameters in the unconditional
 files depend on which conditional part is selected.
 
-#### Instance variables in augmenting declarations
-
-> It is a **compile-time error** for an augmenting declaration of a type _D_
-> in a conditional part that augments an unconditional declaration to
-> declare a non-`abstract`, non-`external` instance variable if:
-> - _D_ is a `mixin`, a `mixin class`, or declares a `const` generative
->   constructor, or
-> - the variable is not `late`, has no initializing expression, is `final`
->   or has a potentially non-nullable type, and it is not the case that _D_
->   explicitly declares at least one non-redirecting generative constructor
->   in an unconditional file and every such constructor has the modifier
->   `concrete`.
-
-```dart
-// In 'l.dart'.
-mixin Counter {
-  concrete int get count;
-}
-
-class Box<T> {
-  const Box();
-}
-
-// In 'p1.dart'.
-augment mixin Counter {
-  augment int get count => 0;
-}
-
-// In 'p2.dart'.
-const dynamic _zero = 0;
-
-augment mixin Counter {
-  augment final int count = 0;
-}
-
-augment class Box<T> {
-  final T _default = _zero;
-}
-
-// In 'main.dart'.
-class Tally with Counter {
-  const Tally();
-}
-
-const box = Box<String>();
-```
-
-The constructor `const Tally()` invokes a forwarding constructor of the
-mixin application `Object with Counter`, and that constructor is constant
-only if `Counter` declares no instance variables (the same applies when
-applying a `mixin class`). When `p1.dart` is selected, `Counter` declares
-no instance variables, and `Tally` has no errors. When `p2.dart` is
-selected, `Counter` declares the instance variable `count`, and
-`const Tally()` is a compile-time error.
-
-For `Box`, `_default` satisfies the rule about private instance members
-because `Box` is not a `mixin` or `mixin class`, `_default` does not occur
-in `l.dart`, and no other augmented type declares `_default`. Moreover,
-`_zero` is a constant expression of type `dynamic`, so without this rule
-`l.dart` has no compile-time errors with either `p1.dart` or `p2.dart`.
-When `p1.dart` is selected, `Box<String>()` is a constant expression. When
-`p2.dart` is selected, evaluating `Box<String>()` attempts to initialize
-`_default` of type `String` with `0`, which fails and causes a compile-time
-error in `main.dart`.
-
-The second condition protects the unconditional files of the same library:
-if `l.dart` declares `class C { C() {} }` and `p2.dart` declares
-`augment class C { int _count; }`, then `_count` is uninitialized in `C()`,
-causing a compile-time error in `l.dart` only when `p2.dart` is selected.
-With the second condition, the error is reported in `p2.dart` unless every
-non-redirecting generative constructor of `C` in `l.dart` is marked
-`concrete` so that `p2.dart` can initialize `_count` in its augmenting
-constructor declarations.
-
-#### Super-invocations in mixins
+#### Calling super
 
 > It is a **compile-time error** for an augmenting `mixin` declaration in a
 > conditional part that augments an unconditional declaration to contain a
@@ -1672,33 +1698,7 @@ concrete implementation of `close`. If the analysis of `main.dart` ignored
 `p2.dart` then `Buffer().flush()` would invoke a member that has no
 implementation.
 
-#### Suppressing the default constructor
-
-> It is a **compile-time error** for an augmenting declaration _D_ of a
-> `class`, `mixin class`, or `enum` in a conditional part that augments an
-> unconditional declaration to contain an introductory constructor
-> declaration if _D_ does not explicitly declare any constructor in an
-> unconditional file.
-
-```dart
-// In 'l.dart'.
-class Widget {}
-
-// In 'p2.dart'.
-augment class Widget {
-  Widget._internal();
-}
-
-// In 'main.dart'.
-Widget makeWidget() => Widget();
-```
-
-When `p1.dart` is selected, `Widget` declares no constructors, so it has a
-default constructor, and `makeWidget` has no errors. When `p2.dart` is
-selected, `Widget` declares a constructor, so it has no default
-constructor, and `Widget()` is a compile-time error.
-
-#### External augmenting declarations and interop metadata
+#### Load-bearing metadata
 
 > It is a **compile-time error** for an augmenting declaration in a
 > conditional part that augments an unconditional declaration to have the
