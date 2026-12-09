@@ -539,9 +539,9 @@ same declaration.*
   any constructor in an unconditional file. *This would eliminate the
   default constructor, which can break downstream code.*
 
-- **Introduce member**: It is a **compile-time error** for an augmenting
-  membered declaration _D_ in a conditional part that augments an
-  unconditional declaration to contain an introductory member or
+- **Introduce public member**: It is a **compile-time error** for an
+  augmenting membered declaration _D_ in a conditional part that augments
+  an unconditional declaration to contain an introductory member or
   constructor declaration _D_<sub>m</sub> with a public name _n_, which
   includes a constructor whose uniform name is `new`, except for the
   following case:
@@ -658,9 +658,9 @@ same declaration.*
   generative constructors at all) would cause initialization errors in the
   unconditional files.*
 
-- **Private**: It is a **compile-time error** for a conditional part _F_ to
-  contain an introductory declaration _D_ whose name _n_ is private, unless
-  one of the following conditions hold:
+- **Introduce private**: It is a **compile-time error** for a conditional
+  part _F_ to contain an introductory declaration _D_ whose name _n_ is
+  private, unless one of the following conditions hold:
   - No name whose basename is the basename of _n_ occurs in an
     unconditional file in the file tree of the enclosing library.
   - The declaration _D_ is an overriding declaration with the same member
