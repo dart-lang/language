@@ -251,13 +251,13 @@ Notice two central properties illustrated by this example:
    when compiling any configuration whose conditional part fails to
    complete `Channel.close`. Conversely, an incomplete instance member
    without `concrete` such as `send` cannot be completed in a conditional
-   part and remains an ordinary abstract member. Similarly, marking an
-   incomplete non-`const` generative constructor with `concrete` indicates
-   that its initializer list, redirection, and/or body will be supplied by
-   an augmentation rather than implicitly defaulting to an empty
-   initializer list and empty body, whereas an incomplete generative
-   constructor without `concrete` cannot be completed in a conditional
-   part.
+   part and remains an ordinary abstract member if it is not completed in
+   an unconditional file. Similarly, marking an incomplete non-`const`
+   generative constructor with `concrete` indicates that its initializer
+   list, redirection, and/or body will be supplied by an augmentation
+   rather than implicitly defaulting to an empty initializer list and empty
+   body, whereas an incomplete generative constructor without `concrete`
+   cannot be completed in a conditional part.
 
    *One might think that abstractness control on constructors is
    superfluous. However, a constructor which is introduced in unconditional
@@ -266,7 +266,8 @@ Notice two central properties illustrated by this example:
    unconditional code. This causes the unconditional code to have a
    compile-time error. But we can make it `concrete` and check that the
    missing initializer list elements are added in an augmentation in the
-   conditional code of every choice of part file.*
+   conditional code, for each choice of part file specified by the
+   conditional part directive.*
 
 ## Specification
 
@@ -366,6 +367,9 @@ specified by a `<partDirective>` in *F* (resolved relative to the URI of *F*).
   once in the same library or across libraries in the same program, or if any
   included part file does not have the same language version, language-version
   override marker status, and enclosing package as its parent file.
+  
+  *The package restriction may need to be lifted in order to support
+  dynamic libraries. This topic is not covered in this document.*
 
 For a library *L* with library file *F*<sub>0</sub>:
 
@@ -432,10 +436,10 @@ It is a **compile-time error** if:
   augmentations in the library including those in the included conditional
   part subtree have been applied. In particular, unlike an unmarked
   incomplete generative constructor, a `concrete` generative constructor is
-  not implicitly completed with an empty initializer list and an empty
-  body. This completeness check is performed for each URI listed in the
-  library's conditional `part` directive *(if any)*, together with the
-  unconditional file tree under that URI.
+  not implicitly completed with the minimal initializer list `super()` and
+  an empty body. This completeness check is performed for each URI listed
+  in the library's conditional `part` directive *(if any)*, together with
+  the unconditional file tree under that URI.
 
 For static analysis by the analyzer, the conditional `part` directive *(if
 any)* is treated as if it were not present. *That is, all knowledge about
@@ -499,61 +503,48 @@ below refer to the introductory declaration, such that they also apply
 when a conditional part contains several augmenting declarations of the
 same declaration.*
 
-- It is a **compile-time error** for a conditional part to contain an
-  `export` directive.
+- **Export**: It is a **compile-time error** for a conditional part to
+  contain an `export` directive.
 
-- It is a **compile-time error** for a conditional part to contain an
-  introductory top-level declaration with a public name.
+- **Introduce top-level public**: It is a **compile-time error** for a
+  conditional part to contain an introductory top-level declaration with a
+  public name.
 
-- It is a **compile-time error** for a conditional part _F_ to contain an
-  introductory declaration _D_ whose name _n_ is private, unless one of the
-  following conditions hold:
-  - No name whose basename is the basename of _n_ occurs in an
-    unconditional file in the file tree of the enclosing library.
-  - The declaration _D_ is an overriding declaration with the same member
-    signature as the combined member signature _s_ of the same name in the
-    direct superinterfaces of the enclosing type-introducing declaration
-    _D_<sub>t</sub>. Moreover, if _D_<sub>t</sub> inherits an
-    implementation of _n_ then it must have the same signature as _D_, and
-    _D_ must be complete, or it must be completed by an augmentation in the
-    same conditional part file _F_ or in a file in the file tree under _F_.
+- **Default value, super-parameter**: It is a **compile-time error** for an
+  augmenting declaration in a conditional part that augments a declaration
+  in an unconditional file to specify a default value for an optional
+  formal parameter, or (for a generative constructor) to declare an
+  optional formal parameter as a super-parameter (`super.p`).
 
-- It is a **compile-time error** for an `extension` declaration in a
-  conditional part *(whether introductory or augmenting)* to contain an
-  introductory instance member declaration whose name is public, or whose
-  name is private and has the same basename as a name occurring in an
-  unconditional file in the file tree of the enclosing library.
-  *Note that all operators and `call` have public names. Hence no member
-  introduced by an `extension` declaration in a conditional part can match
-  any implicit extension member resolution in an unconditional file
-  (including property accesses, method invocations, operator invocations,
-  function expression invocations of `call`, object patterns, and
-  relational patterns). This avoids type-based applicability analysis over
-  unconditional files while still allowing private helper extensions local
-  to a conditional part. A simpler, less expressive alternative is to make
-  every introductory `extension` declaration in a conditional part a
-  compile-time error.*
+- **Superinterface**: It is a **compile-time error** for an augmenting type
+  introducing declaration in a conditional part that augments an
+  unconditional declaration to have an `extends`, `on`, `with`, or
+  `implements` clause.
 
-- It is a **compile-time error** for an augmenting type introducing
-  declaration in a conditional part that augments an unconditional
-  declaration to have an `extends`, `on`, `with`, or `implements` clause.
+- **Sealed**: It is a **compile-time error** for a type introducing
+  declaration in a conditional part, whether introductory or augmenting, to
+  have a `sealed` class or a `sealed` mixin declared in an unconditional
+  file as a direct superinterface, or as a direct superinterface of a mixin
+  application introduced by the declaration *(that is, as the superclass or
+  an applied list of mixins in a `with` clause)*.
 
-- It is a **compile-time error** for a type introducing declaration in a
-  conditional part, whether introductory or augmenting, to have a `sealed`
-  class or a `sealed` mixin declared in an unconditional file as a direct
-  superinterface, or as a direct superinterface of a mixin application
-  introduced by the declaration *(that is, as the superclass or an applied
-  mixin in a `with` clause)*.
+- **Enum entry**: It is a **compile-time error** for an augmenting
+  `enum` declaration in a conditional part that augments an unconditional
+  declaration to declare any enum entries.
 
-- It is a **compile-time error** for an augmenting `enum` declaration in a
-  conditional part that augments an unconditional declaration to declare
-  any enum entries.
+- **Eliminate default constructor**: It is a **compile-time error** for
+  an augmenting declaration _D_ of a `class`, `mixin class`, or `enum` in a
+  conditional part that augments an unconditional declaration to contain an
+  introductory constructor declaration if _D_ does not explicitly declare
+  any constructor in an unconditional file. *This would eliminate the
+  default constructor, which can break downstream code.*
 
-- It is a **compile-time error** for an augmenting membered declaration
-  _D_ in a conditional part that augments an unconditional declaration to
-  contain an introductory member or constructor declaration
-  _D_<sub>m</sub> with a public name _n_, which includes a constructor
-  whose uniform name is `new`, except for the following case:
+- **Introduce member**: It is a **compile-time error** for an augmenting
+  membered declaration _D_ in a conditional part that augments an
+  unconditional declaration to contain an introductory member or
+  constructor declaration _D_<sub>m</sub> with a public name _n_, which
+  includes a constructor whose uniform name is `new`, except for the
+  following case:
 
   _D_<sub>m</sub> is an instance member declaration, and all of the
   following conditions hold:
@@ -579,13 +570,14 @@ same declaration.*
   instance member of a class or an enum when the override changes neither
   the interface of D nor the abstractness of the member.*
 
-- It is a **compile-time error** for an augmenting declaration in a
-  conditional part that augments an unconditional declaration to contain
-  an introductory instance member declaration that is not complete after
-  all augmentations in the conditional part have been applied.
-  *The conditional code cannot add an obligation to implement a member,
-  private or public, to be fulfilled by code in unconditional files, or
-  at some other location in downstream code.*
+- **Introduce incomplete member**: It is a **compile-time error** for an
+  augmenting declaration in a conditional part that augments an
+  unconditional declaration to contain an introductory instance member
+  declaration that is not complete after all augmentations in the
+  conditional part have been applied.  *The conditional code cannot add an
+  obligation to implement a member, private or public, to be fulfilled by
+  code in unconditional files, or at some other location in downstream
+  code.*
 
   *Note that for downstream code in other libraries, an unimplemented
   private member in an `abstract` class does not cause a compile-time
@@ -593,10 +585,11 @@ same declaration.*
   error in order to avoid the situation where a noSuchMethod thrower
   is implicitly generated in such subclasses.*
 
-- It is a **compile-time error** for an augmenting declaration _D_ in a
-  conditional part that augments an unconditional declaration to contain an
-  introductory private instance member declaration with name _n_ unless one
-  of the following conditions holds:
+- **Introduce private member**: It is a **compile-time error** for an
+  augmenting declaration _D_ in a conditional part that augments an
+  unconditional declaration to contain an introductory private instance
+  member declaration with name _n_ unless one of the following conditions
+  holds:
   - _D_ is not an `extension type` nor a `mixin`, _D_ inherits a declared
     concrete implementation of _n_ *(not an implicitly induced
     `noSuchMethod` forwarder)* in the unconditional files, no top-level
@@ -628,36 +621,26 @@ same declaration.*
     inheriting from _D_. Introductory type declarations in the conditional
     part can override it.*
 
-- It is a **compile-time error** for an augmenting declaration in a
-  conditional part that augments a declaration in an unconditional file to
-  specify a default value for an optional formal parameter, or (for a
-  generative constructor) to declare an optional formal parameter as a
-  super-parameter (`super.p`).
+- **Introduce extension member**: It is a **compile-time error** for an
+  `extension` declaration in a conditional part *(whether introductory or
+  augmenting)* to contain an introductory instance member declaration whose
+  name is public, or whose name is private and has the same basename as a
+  name occurring in an unconditional file in the file tree of the enclosing
+  library.  *Note that all operators and `call` have public names. Hence no
+  member introduced by an `extension` declaration in a conditional part can
+  match any implicit extension member resolution in an unconditional file
+  (including property accesses, method invocations, operator invocations,
+  function expression invocations of `call`, object patterns, and
+  relational patterns). This avoids type-based applicability analysis over
+  unconditional files while still allowing private helper extensions local
+  to a conditional part. A simpler, less expressive alternative is to make
+  every introductory `extension` declaration in a conditional part a
+  compile-time error.*
 
-- It is a **compile-time error** for an augmenting declaration in a
-  conditional part that augments an unconditional declaration _D_ to be
-  complete *(including a non-`abstract` augmenting variable declaration
-  completing an introductory getter or setter)* if:
-  - _D_ is an instance member declaration of a `class`, `mixin`,
-    `mixin class`, or `enum` whose introductory declaration does not have
-    the modifier `concrete`, or
-  - _D_ is a constructor declaration whose introductory declaration neither
-    has the modifier `concrete` nor is a non-`const` `factory` constructor,
-    or the augmenting declaration is a redirecting `factory` constructor.
-  *Consequently, an unmarked incomplete instance member in an unconditional
-  file remains abstract in every configuration, an unmarked incomplete
-  generative constructor remains implicitly completed, no `const`
-  constructor (generative or `factory`) can be completed in a conditional
-  part, and a non-`const` `factory` constructor must be completed with a
-  non-redirecting body rather than a redirection (so optional parameter
-  default-value checks on the unconditional files do not depend on whether
-  a conditional part redirects). Top-level, `static`, `extension`,
-  `extension type`, and non-`const` `factory` declarations cannot be
-  abstract and may be completed in a conditional part without `concrete`.*
-
-- It is a **compile-time error** for an augmenting declaration of a type _D_
-  in a conditional part that augments an unconditional declaration to
-  declare a non-`abstract`, non-`external` instance variable if:
+- **Add instance variable**: It is a **compile-time error** for an
+  augmenting declaration of a type _D_ in a conditional part that augments
+  an unconditional declaration to declare a non-`abstract`, non-`external`
+  instance variable if:
   - _D_ is a `mixin`, a `mixin class`, or declares a `const` generative
     constructor, or
   - the variable is not `late`, has no initializing expression, is `final`
@@ -675,38 +658,66 @@ same declaration.*
   generative constructors at all) would cause initialization errors in the
   unconditional files.*
 
-- It is a **compile-time error** for an augmenting `mixin` declaration in a
-  conditional part that augments an unconditional declaration to contain a
-  super-invocation of a member named _n_, unless a declaration of that
-  mixin in an unconditional file contains a super-invocation of a member
-  named _n_.
-  *For example, `super.m()` and `super.m` invoke the member named `m`,
-  `super.m = e` invokes the member named `m=`, and `super + e` invokes the
-  member named `+`. This ensures that the set of super-invoked members of
-  a mixin is determined by the unconditional files, such that the
-  requirements on the superclass in a mixin application do not depend on
-  a conditional part. A simpler, less expressive alternative is to make
-  every super-invocation in such an augmenting `mixin` declaration a
-  compile-time error. A `mixin class` needs no such rule because its
-  superclass is `Object`, and every superclass in a mixin application has
-  a concrete implementation of each member of `Object`.*
+- **Private**: It is a **compile-time error** for a conditional part _F_ to
+  contain an introductory declaration _D_ whose name _n_ is private, unless
+  one of the following conditions hold:
+  - No name whose basename is the basename of _n_ occurs in an
+    unconditional file in the file tree of the enclosing library.
+  - The declaration _D_ is an overriding declaration with the same member
+    signature as the combined member signature _s_ of the same name in the
+    direct superinterfaces of the enclosing type-introducing declaration
+    _D_<sub>t</sub>. Moreover, if _D_<sub>t</sub> inherits an
+    implementation of _n_ then it must have the same signature as _D_, and
+    _D_ must be complete, or it must be completed by an augmentation in the
+    same conditional part file _F_ or in a file in the file tree under _F_.
 
-- It is a **compile-time error** for an augmenting declaration _D_ of a
-  `class`, `mixin class`, or `enum` in a conditional part that augments an
-  unconditional declaration to contain an introductory constructor
-  declaration if _D_ does not explicitly declare any constructor in an
-  unconditional file. *This would eliminate the default constructor, which
-  can break downstream code.*
+- **Disruptive completion**: It is a **compile-time error** for an
+  augmenting declaration in a conditional part that augments an
+  unconditional declaration _D_ to be complete *(including a non-`abstract`
+  augmenting variable declaration completing an introductory getter or
+  setter)* if:
+  - _D_ is an instance member declaration of a `class`, `mixin`,
+    `mixin class`, or `enum` whose introductory declaration does not have
+    the modifier `concrete`, or
+  - _D_ is a constructor declaration whose introductory declaration neither
+    has the modifier `concrete` nor is a non-`const` `factory` constructor,
+    or the augmenting declaration is a redirecting `factory` constructor.
+  *Consequently, an unmarked incomplete instance member in an unconditional
+  file remains abstract in every configuration, an unmarked incomplete
+  generative constructor remains implicitly completed, no `const`
+  constructor (generative or `factory`) can be completed in a conditional
+  part, and a non-`const` `factory` constructor must be completed with a
+  non-redirecting body rather than a redirection (so optional parameter
+  default-value checks on the unconditional files do not depend on whether
+  a conditional part redirects). Top-level, `static`, `extension`,
+  `extension type`, and non-`const` `factory` declarations cannot be
+  abstract and may be completed in a conditional part without `concrete`.*
 
-- It is a **compile-time error** for an augmenting declaration in a
-  conditional part that augments an unconditional declaration to have the
-  modifier `external`, or to have a metadata annotation that affects static
-  checking or compilation of declarations outside the conditional part
-  *(such as `dart:js_interop` or `dart:ffi` annotations, including `@JS`,
-  `@staticInterop`, and `@Native`)*.
-  *For example, completing an unconditional top-level function with
-  `@JS('console.log') augment external void logMessage(String message);`
-  causes a compile-time error in downstream code that tears off
+- **Calling super**: It is a **compile-time error** for an augmenting
+  `mixin` declaration in a conditional part that augments an unconditional
+  declaration to contain a super-invocation of a member named _n_, unless a
+  declaration of that mixin in an unconditional file contains a
+  super-invocation of a member named _n_.  *For example, `super.m()` and
+  `super.m` invoke the member named `m`, `super.m = e` invokes the member
+  named `m=`, and `super + e` invokes the member named `+`. This ensures
+  that the set of super-invoked members of a mixin is determined by the
+  unconditional files, such that the requirements on the superclass in a
+  mixin application do not depend on a conditional part. A simpler, less
+  expressive alternative is to make every super-invocation in such an
+  augmenting `mixin` declaration a compile-time error. A `mixin class`
+  needs no such rule because its superclass is `Object`, and every
+  superclass in a mixin application has a concrete implementation of each
+  member of `Object`.*
+
+- **Load-bearing metadata**: It is a **compile-time error** for an
+  augmenting declaration in a conditional part that augments an
+  unconditional declaration to have the modifier `external`, or to have a
+  metadata annotation that affects static checking or compilation of
+  declarations outside the conditional part *(such as `dart:js_interop` or
+  `dart:ffi` annotations, including `@JS`, `@staticInterop`, and
+  `@Native`)*.  *For example, completing an unconditional top-level
+  function with `@JS('console.log') augment external void logMessage(String
+  message);` causes a compile-time error in downstream code that tears off
   `logMessage` when compiling to JS, and adding `@JS() @staticInterop` to
   `augment class A {}` rejects non-`@staticInterop` subtypes of `A` in
   importing libraries. The `external` or interop-annotated declaration can
@@ -816,10 +827,10 @@ added.
 #### Require `concrete` on all conditionally completed declarations
 
 This specification requires `concrete` on unconditional instance members
-and generative constructors completed in a conditional part, while allowing
-declarations that cannot be abstract (such as top-level, `static`,
-`extension`, `extension type`, and non-`const` `factory` declarations) to
-be completed without `concrete`.
+and generative constructors completed in a conditional part. Declarations
+that cannot be abstract (such as top-level, `static`, `extension`, and
+`extension type` members) are required to be completed without `concrete`,
+and it is a **compile-time error** to have it.
 
 We could go further and require `concrete` on all incomplete declarations
 completed in a conditional part (or even in any augmentation), and make it
