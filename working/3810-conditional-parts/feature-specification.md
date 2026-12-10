@@ -103,7 +103,7 @@ abstract class Channel {
 
   factory Channel.open(String name) => _openChannel(name);
 
-  // Abstract method: subclasses must implement it, and
+  // Abstract method: concrete subclasses must implement it, and
   // `super.send...` is a compile-time error.
   void send(String payload);
 
@@ -298,6 +298,12 @@ as follows:
 <configurableUri> ::= // Modified rule.
     <uri>? <configurationUri>*;
 ```
+
+It is a **compile-time error** for a conditional import or export directive
+if the initial `<uri>` of the `<configurableUri>` is omitted. *We might
+choose to lift this restriction, but that would be a generalization of
+configurable imports and exports with no particular relation to conditional
+parts.*
 
 For easy reference, the above grammar rules rely on the following existing
 grammar rules:
