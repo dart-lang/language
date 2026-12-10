@@ -1,4 +1,5 @@
 module
+import Mathlib.Data.Fintype.Pigeonhole
 
 /-!
 # Unindexed Dart 3 type syntax
@@ -739,52 +740,6 @@ private theorem chain_of_stepsToNonVar_eq_none {bounds : List DartType} (fuel id
       | succ k => exact hsteps k (Nat.lt_of_succ_lt_succ hi)
 
 /--
-Pigeonhole principle on `Nat`: any function `f` mapping `0 .. n` into `0 .. n - 1` (`hf`) repeats
-some value (`∃ i j, i < j ∧ j ≤ n ∧ f i = f j`).
--/
-private theorem pigeonhole_nat (n : Nat) (f : Nat → Nat) (hf : ∀ i, i ≤ n → f i < n) :
-    ∃ i j, i < j ∧ j ≤ n ∧ f i = f j := by
-  induction n generalizing f with
-  | zero =>
-    have := hf 0 (Nat.le_refl 0)
-    omega
-  | succ n ih =>
-    by_cases hhit : ∃ k, k ≤ n + 1 ∧ f k = n
-    · rcases hhit with ⟨k, hk, hfk⟩
-      by_cases hsecond : ∃ m, m ≤ n + 1 ∧ m ≠ k ∧ f m = n
-      · rcases hsecond with ⟨m, hm, hne, hfm⟩
-        by_cases hkm : k < m
-        · exact ⟨k, m, hkm, hm, by rw [hfk, hfm]⟩
-        · exact ⟨m, k, by omega, hk, by rw [hfm, hfk]⟩
-      · let g : Nat → Nat := fun i => if i < k then f i else f (i + 1)
-        have hg : ∀ i, i ≤ n → g i < n := by
-          intro i hi
-          dsimp [g]
-          split
-          · rename_i hik
-            have hlt := hf i (by omega)
-            have hne : f i ≠ n := fun heq => hsecond ⟨i, by omega, by omega, heq⟩
-            omega
-          · rename_i hik
-            have hlt := hf (i + 1) (by omega)
-            have hne : f (i + 1) ≠ n := fun heq => hsecond ⟨i + 1, by omega, by omega, heq⟩
-            omega
-        rcases ih g hg with ⟨i, j, hij, hjn, hgij⟩
-        let idx : Nat → Nat := fun x => if x < k then x else x + 1
-        refine ⟨idx i, idx j, ?_, ?_, ?_⟩
-        · dsimp [idx]; split <;> split <;> omega
-        · dsimp [idx]; split <;> omega
-        · dsimp [idx, g] at hgij ⊢
-          split <;> split <;> simp_all
-    · have hf' : ∀ i, i ≤ n → f i < n := by
-        intro i hi
-        have hlt := hf i (by omega)
-        have hne : f i ≠ n := fun heq => hhit ⟨i, by omega, heq⟩
-        omega
-      rcases ih f hf' with ⟨i, j, hij, hjn, hfij⟩
-      exact ⟨i, j, hij, by omega, hfij⟩
-
-/--
 If `bounds` has no bare-variable bound cycles (`hwf`), then `stepsToNonVar` terminates for every
 variable `id` within `bounds.length + 1` steps
 (`(stepsToNonVar bounds (bounds.length + 1) id).isSome = true`).
@@ -799,7 +754,17 @@ public theorem stepsToNonVar_isSome_of_noBareVarCycles {bounds : List DartType}
     rcases chain_of_stepsToNonVar_eq_none (bounds.length + 1) id hstep with ⟨path, _, hsteps⟩
     have hlt : ∀ i, i ≤ bounds.length → path i < bounds.length := fun i hi =>
       lt_length_of_boundTarget_some (hsteps i (Nat.lt_succ_of_le hi))
-    rcases pigeonhole_nat bounds.length path hlt with ⟨i, j, hij, hjb, hpeq⟩
+    let g : Fin (bounds.length + 1) → Fin bounds.length :=
+      fun i => ⟨path i.1, hlt i.1 (Nat.le_of_lt_succ i.2)⟩
+    have hcard : Fintype.card (Fin bounds.length) < Fintype.card (Fin (bounds.length + 1)) := by
+      simp
+    rcases Fintype.exists_ne_map_eq_of_card_lt g hcard with ⟨a, b, hab, hgab⟩
+    have hneq : a.1 ≠ b.1 := fun h => hab (Fin.ext h)
+    have hpeq' : path a.1 = path b.1 := congrArg Fin.val hgab
+    have ⟨i, j, hij, hjb, hpeq⟩ : ∃ i j, i < j ∧ j ≤ bounds.length ∧ path i = path j := by
+      by_cases hlt' : a.1 < b.1
+      · exact ⟨a.1, b.1, hlt', Nat.le_of_lt_succ b.2, hpeq'⟩
+      · exact ⟨b.1, a.1, by omega, Nat.le_of_lt_succ a.2, hpeq'.symm⟩
     apply hwf
     refine ⟨j - i, fun k => path (i + k), by omega, ?_⟩
     intro k hk
