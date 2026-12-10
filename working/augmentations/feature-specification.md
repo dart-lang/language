@@ -383,10 +383,10 @@ scope whose namespace is the shared library declaration namespace, but whose
 enclosing scope contains that part file's own imports.
 
 Likewise, with augmentations, an introductory membered declaration introduces a
-body namespace. Every augmentation of that same membered declaration shares that
-body namespace. Each syntactic membered declaration has its own body *scope*
-with a distinct enclosing scope for the part file where the declaration appears,
-but each of those body scopes shares the same body namespace.
+body namespace which is shared by every augmentation of that same membered
+declaration. Each syntactic membered declaration has its own body *scope* with a
+distinct enclosing scope for the part file where the declaration appears, but
+each of those body scopes shares the same body namespace.
 
 *That means that when resolving an identifier inside a member, all members
 declared by the introductory declaration and all augmentations are in scope. For
@@ -1106,9 +1106,11 @@ class C with M1, M2 implements I1, I2 {}
 ```
 
 Since an augmentation shares the same body namespace as the introductory
-declaration, an introductory member declared in the body of the augmenting
-declaration adds a new member to an existing membered declaration. *This
-includes enum values.*
+declaration, that body namespace contains the introductory member declarations
+from the introductory membered declaration and all augmentations of it. *In
+other words, an augmentation can add new members, and the type or extension
+contains all of the members of the introductory declaration and its
+augmentations. This includes enum values declared by augmentations.*
 
 An instance or static member inside a membered declaration may itself be an
 augmentation. In that case, it augments the corresponding member (the
