@@ -76,6 +76,28 @@ chosen. This is achieved by specifying conditional part files such that it
 is a compile-time error for them to contain anything that violates this
 property.
 
+This leads to two forms of static analysis for programs that use conditional
+parts:
+
+- _Environment-free static analysis_ analyzes the unconditional files of a
+  library and any libraries that import it without assuming any compilation
+  environment: conditional `part` directives are ignored, and the
+  `concrete` modifier indicates whether an incomplete instance member or
+  generative constructor is implemented in a conditional part rather than
+  abstract or implicitly completed. For example, the Dart analyzer and IDE
+  tools can perform environment-free static analysis to check that all
+  configurations will work.
+- _Environment-based static analysis_ assumes a particular compilation
+  environment, so each conditional `part` directive in the program selects a
+  known part file, which is included together with its sub-parts and
+  analyzed just like a regular (non-conditional) part. For example, the
+  CFE performs environment-based static analysis during compilation.
+
+When every conditional part file satisfies the restrictions specified in
+this document, environment-free static analysis and environment-based static
+analysis yield the same outcome for the unconditional files of _L_ and for
+any library that imports _L_.
+
 A `part` directive can now use the same configurable URI syntax as a
 conditional `import` or `export` directive to select a platform-specific
 part file, while compile-time restrictions on conditional part files ensure
@@ -103,7 +125,7 @@ abstract class Channel {
 
   factory Channel.open(String name) => _openChannel(name);
 
-  // Abstract method: subclasses must implement it, and
+  // Abstract method: concrete subclasses must implement it, and
   // `super.send...` is a compile-time error.
   void send(String payload);
 
@@ -221,43 +243,46 @@ augment Channel _openChannel(String name) =>
 
 Notice two central properties illustrated by this example:
 
-1. **Configuration-independent static analysis**: Code generation must read
-   the conditional part selected by the compilation environment in order to
-   know which code to emit, but static analysis of `channel.dart` (and of
-   any library that imports `channel.dart`) does not depend on any
-   conditional part. The analyzer can ignore the conditional `part`
-   directive when summarizing `channel.dart` for client libraries. To
-   preserve this property, a conditional part file is subject to several
-   constraints: It cannot contain `export` directives, introduction of
-   public declarations is constrained, superinterfaces (`extends`, `on`,
-   `with`, or `implements`) or enum entries cannot be added by declarations
-   augmenting declarations in unconditional files, direct subtypes cannot
-   be added to `sealed` types declared in unconditional files, formal
-   parameter default values cannot be specified in augmenting declarations,
-   and augmenting declarations in conditional part files can only complete
-   unconditional instance members or constructors that are marked `concrete`
-   or are non-`const` `factory` constructors.
+1. **Environment-free and environment-based static analysis**:
+   Environment-based static analysis (and subsequent code generation) must
+   read the conditional part selected by the compilation environment in
+   order to check completeness and emit code. By contrast, environment-free
+   static analysis of `channel.dart` (and of any library that imports
+   `channel.dart`) ignores the conditional `part` directive and does not
+   depend on any conditional part. For example, the analyzer can perform
+   environment-free static analysis when summarizing `channel.dart` for
+   client libraries. To preserve this property, a conditional part file
+   is subject to several constraints: It cannot contain `export`
+   directives, introduction of public declarations is constrained,
+   superinterfaces (`extends`, `on`, `with`, or `implements`) or enum
+   entries cannot be added by declarations augmenting declarations in
+   unconditional files, direct subtypes cannot be added to `sealed` types
+   declared in unconditional files, formal parameter default values cannot
+   be specified in augmenting declarations, and augmenting declarations in
+   conditional part files can only complete unconditional instance members
+   or constructors that are marked `concrete` or are non-`const` `factory`
+   constructors.
 
 2. **The `concrete` modifier**: In `abstract class Channel`, both `send`
    and `close` are written without a body in `channel.dart`. Without an
-   explicit distinction in `channel.dart`, static analysis ignoring
-   conditional parts could not tell whether `super.close()` in
-   `BufferedChannel` is valid or a compile-time error, nor whether a
-   concrete subclass of `Channel` inherits an implementation of
-   `close`. Marking `concrete void close();` in `channel.dart` declares
-   that `close` is an implemented member for which a completing
-   augmentation must exist. Consequently, `super.close()` is valid,
-   subclasses inherit `close` as concrete, and a compile-time error occurs
-   when compiling any configuration whose conditional part fails to
-   complete `Channel.close`. Conversely, an incomplete instance member
-   without `concrete` such as `send` cannot be completed in a conditional
-   part and remains an ordinary abstract member if it is not completed in
-   an unconditional file. Similarly, marking an incomplete non-`const`
+   explicit distinction in `channel.dart`, environment-free static analysis
+   could not tell whether `super.close()` in `BufferedChannel` is valid or
+   a compile-time error, nor whether a concrete subclass of `Channel`
+   inherits an implementation of `close`. Marking `concrete void close();`
+   in `channel.dart` declares that `close` is an implemented member for
+   which a completing augmentation must exist. Consequently, `super.close()`
+   is valid, subclasses inherit `close` as concrete, and a compile-time
+   error occurs during environment-based static analysis for any compilation
+   environment whose selected conditional part fails to complete
+   `Channel.close`. Conversely, an incomplete instance member without
+   `concrete` such as `send` cannot be completed in a conditional part and
+   remains an ordinary abstract member if it is not completed in an
+   unconditional file. Similarly, marking an incomplete non-`const`
    generative constructor with `concrete` indicates that its initializer
-   list, redirection, and/or body will be supplied by an augmentation
-   rather than implicitly defaulting to an empty initializer list and empty
-   body, whereas an incomplete generative constructor without `concrete`
-   cannot be completed in a conditional part.
+   list, redirection, and/or body will be supplied by an augmentation rather
+   than implicitly defaulting to an empty initializer list and empty body,
+   whereas an incomplete generative constructor without `concrete` cannot be
+   completed in a conditional part.
 
    *One might think that abstractness control on constructors is
    superfluous. However, a constructor which is introduced in unconditional
@@ -298,6 +323,12 @@ as follows:
 <configurableUri> ::= // Modified rule.
     <uri>? <configurationUri>*;
 ```
+
+It is a **compile-time error** for a conditional import or export directive
+if the initial `<uri>` of the `<configurableUri>` is omitted. *We might
+choose to lift this restriction, but that would be a generalization of
+configurable imports and exports with no particular relation to conditional
+parts, and this should be discussed and designed separately.*
 
 For easy reference, the above grammar rules rely on the following existing
 grammar rules:
@@ -344,9 +375,9 @@ the compilation environment, in which case the `<uri>` of the first such
 We say that a Dart file *F* _includes_ the part file *P* denoted by the URI *U*
 specified by a `<partDirective>` in *F* (resolved relative to the URI of *F*).
 
-- It is a **compile-time error** if a `<configurableUri>` is empty, or it
-  has no `<uri>` at the front and none of the `<configurationUri>` clauses
-  is selected.
+- It is a **compile-time error** if a `<configurableUri>` is empty, or
+  *(during environment-based static analysis)* it has no `<uri>` at the
+  front and none of the `<configurationUri>` clauses is selected.
 
 - It is a **compile-time error** if *P* does not parse as a `<partDeclaration>`,
   or if the `<uri>` in the leading `<partHeader>` (`part of <uri>;`) of *P*,
@@ -392,6 +423,58 @@ directive is not promotable. *This does not affect representation
 variables of `extension type` declarations, which use static dispatch and
 cannot be overridden.*
 
+#### Environment-free and environment-based static analysis
+
+Static analysis of a program containing conditional `part` directives takes
+one of two forms:
+
+- _Environment-based static analysis_ assumes a particular compilation
+  environment _E_. In _E_, every `<configurableUri>` in the program
+  *(including every conditional `part` directive)* selects a single URI
+  according to the configurable URI selection rules. For each library _L_,
+  the part file denoted by the selected URI *(if L has a conditional
+  `part` directive)* and the unconditional sub-part tree under it are
+  included in _L_. Library _L_ is then analyzed just as if its conditional
+  `part` directive had been replaced by an unconditional `part` directive
+  specifying that same URI, with the additional compile-time errors
+  specified in 'The `concrete` modifier' and 'Restrictions on conditional
+  part files' enforced.
+
+  *For example, a compiler such as the CFE performs environment-based static
+  analysis for a target compilation environment before code generation.*
+
+- _Environment-free static analysis_ does not assume a compilation
+  environment. When performing environment-free static analysis of the
+  unconditional files *L*<sub>*u*</sub> of a library *L*, or of any library
+  that imports or exports *L*, every conditional `part` directive *(if any)*
+  in *L*<sub>*u*</sub> is ignored *(that is, treated as if it were not
+  present)*. Whether an incomplete instance member or generative constructor
+  in *L*<sub>*u*</sub> is abstract, implicitly completed, or implemented by
+  an augmentation is determined solely from unconditional completeness and
+  the `concrete` modifier, as specified in 'The `concrete` modifier' below.
+
+  Completeness of declarations in *L*<sub>*u*</sub> that cannot be completed
+  in a conditional part *(such as `const` constructors and `enum`
+  declarations having at least one entry)* is checked during
+  environment-free static analysis. If *L*<sub>*u*</sub> contains a
+  conditional `part` directive, completeness of declarations that may be
+  completed in a conditional part *(top-level, `static`, `extension`,
+  `extension type`, non-constant `factory`, and `concrete` declarations)* is
+  not checked during environment-free static analysis of *L*<sub>*u*</sub>;
+  if *L*<sub>*u*</sub> contains no conditional `part` directive,
+  completeness of all declarations in *L*<sub>*u*</sub> is checked as usual.
+
+When performing static analysis of a conditional part file _P_ itself, the
+entire conditional part subtree containing _P_ *(that is, the branch of the
+library's conditional `part` directive containing _P_, together with all
+unconditional sub-parts under it)* is treated as present together with
+*L*<sub>*u*</sub>, while all other branches of the conditional `part`
+directive are treated as if they were not present. All completeness checks
+and all restrictions on conditional part files apply to that branch. *In
+other words, static analysis of a conditional part file is an
+environment-based static analysis of the library assuming a compilation
+environment that selects this part file.*
+
 #### The `concrete` modifier
 
 The modifier `concrete` can be placed on an incomplete introductory
@@ -434,21 +517,18 @@ It is a **compile-time error** if:
 
 - A declaration with the modifier `concrete` is not complete after all
   augmentations in the library including those in the included conditional
-  part subtree have been applied. In particular, unlike an unmarked
-  incomplete generative constructor, a `concrete` generative constructor is
-  not implicitly completed with the minimal initializer list `super()` and
-  an empty body. This completeness check is performed for each URI listed
-  in the library's conditional `part` directive *(if any)*, together with
-  the unconditional file tree under that URI.
+  part subtree have been applied, during environment-based static analysis
+  *(or of the unconditional files when they contain no conditional `part`
+  directive)*. In particular, unlike an unmarked incomplete generative
+  constructor, a `concrete` generative constructor is not implicitly
+  completed with the minimal initializer list `super()` and an empty body.
 
-For static analysis by the analyzer, the conditional `part` directive *(if
-any)* is treated as if it were not present. *That is, all knowledge about
-completeness obtained in a conditional part is ignored, relying entirely on
-unconditional completeness, and on the modifier `concrete`.*
-
-For static analysis of a class, mixin, mixin class, enum, or extension type
-declaration *D* *(both when analyzing the unconditional files of the
-library and when analyzing any library that imports it)*:
+During environment-free static analysis of a class, mixin, mixin class,
+enum, or extension type declaration *D* *(both when analyzing the
+unconditional files of the library and when analyzing any library that
+imports it)*, the conditional `part` directive *(if any)* is ignored,
+relying entirely on unconditional completeness and on the modifier
+`concrete`:
 
 - If *D* is not an extension type, an instance member declaration of *D*
   whose introductory declaration has the modifier `concrete` (or which is
@@ -471,28 +551,23 @@ library and when analyzing any library that imports it)*:
 
 - A generative constructor of *D* whose introductory declaration has the
   modifier `concrete` (and is not completed in the unconditional files of
-  the library) is treated during static analysis of the unconditional files
-  as a complete generative constructor. It is assumed that it initializes
-  every instance variable of the enclosing membered declaration that needs
-  to be initialized, invokes a valid superclass constructor when required,
-  and redirects to another constructor of *D* when *D* has a primary
+  the library) is treated during environment-free static analysis as a
+  complete generative constructor. It is assumed that it initializes every
+  instance variable of the enclosing membered declaration that needs to be
+  initialized, invokes a valid superclass constructor when required, and
+  redirects to another constructor of *D* when *D* has a primary
   constructor. *An unmarked incomplete generative constructor cannot be
   completed in a conditional part, so it is implicitly completed with an
-  empty initializer list and empty body as usual.*
-
-During static analysis of a conditional part file _P_, the entire
-conditional part subtree containing _P_ *(that is, the branch of the
-library's conditional `part` directive containing _P_, together with all
-unconditional sub-parts under it)* is considered to be present together
-with the unconditional files of the library. All other branches of the
-conditional `part` directive are treated as if they were not present.
+  empty initializer list and empty body, and errors may be reported for
+  missining initialization of instance variables etc, as usual.*
 
 #### Restrictions on conditional part files
 
 *The intention is that it is a compile-time error for a conditional part
-file to contain any directive or declaration that can alter or invalidate
-the static analysis of the unconditional files of the containing library,
-or of any library importing the containing library.*
+file to contain any directive or declaration that can cause
+environment-based static analysis of the unconditional files of the
+containing library, or of any library importing the containing library, to
+differ from environment-free static analysis.*
 
 We say that an augmenting declaration *D* _augments an unconditional
 declaration_ if the introductory declaration with the same name as *D* in
@@ -709,8 +784,8 @@ same declaration.*
   superclass in a mixin application has a concrete implementation of each
   member of `Object`.*
 
-- **Load-bearing metadata**: It is a **compile-time error** for an
-  augmenting declaration in a conditional part that augments an
+- **Load-bearing metadata**: It is a **tool specific compile-time error**
+  for an augmenting declaration in a conditional part that augments an
   unconditional declaration to have the modifier `external`, or to have a
   metadata annotation that affects static checking or compilation of
   declarations outside the conditional part *(such as `dart:js_interop` or
@@ -729,43 +804,45 @@ same declaration.*
 Let *L* be a library and let *L*<sub>*u*</sub> be the set of unconditional files
 of *L*.
 
-- Analyzing libraries that import *L*: Because no valid conditional part
-  file of *L* can change *L*'s exported namespace, public type hierarchy,
-  `sealed` subtype sets, public member signatures, abstract-versus-concrete
-  member status, default parameter values, enum entries, or constant
-  expressions, a tool analyzing any library *L'* that imports or exports *L* may
-  ignore the conditional `part` directive *(if any)* in *L*<sub>*u*</sub>.
+- Environment-free static analysis of libraries that import *L*: Because no
+  valid conditional part file of *L* can change *L*'s exported namespace,
+  public type hierarchy, `sealed` subtype sets, public member signatures,
+  abstract-versus-concrete member status, default parameter values, enum
+  entries, or constant expressions, environment-free static analysis of any
+  library *L'* that imports or exports *L* yields the same outcome as
+  environment-based static analysis of *L'* for any compilation environment
+  in which *L* has no compile-time errors. *Thus, a tool such as the Dart
+  analyzer can ignore the conditional `part` directive (if any) in
+  L<sub>u</sub> when summarizing L and analyzing L'.*
 
-- Analyzing *L*<sub>*u*</sub>: Because no reference in *L*<sub>*u*</sub> can
-  resolve to an introductory private declaration in a conditional part file, and
-  no introductory private declaration in a conditional part file can conflict
-  with, shadow, or add abstract members or `sealed` subtypes to declarations in
+- Environment-free static analysis of *L*<sub>*u*</sub>: Because no
+  reference in *L*<sub>*u*</sub> can resolve to an introductory private
+  declaration in a conditional part file, and no introductory private
+  declaration in a conditional part file can conflict with, shadow, or add
+  abstract members or `sealed` subtypes to declarations in
   *L*<sub>*u*</sub>, all identifier resolution, property promotability, type
   inference, type checking, override checking, super-invocation checking,
   switch exhaustiveness checking, and constant evaluation in
-  *L*<sub>*u*</sub> are completely determined by *L*<sub>*u*</sub> alone
-  (ignoring any conditional `part` directive). Completeness of declarations
-  that cannot be completed in a conditional part *(such as `const`
-  constructors and `enum` declarations having at least one entry)* is
-  checked on *L*<sub>*u*</sub> alone; if *L*<sub>*u*</sub> contains no
-  conditional `part` directive, completeness of all other declarations in
-  *L*<sub>*u*</sub> is checked on *L*<sub>*u*</sub> alone as well.
+  *L*<sub>*u*</sub> are completely determined by environment-free static
+  analysis of *L*<sub>*u*</sub> alone, and agree with environment-based
+  static analysis for every compilation environment in which *L* has no
+  compile-time errors.
 
-- Analyzing and compiling *L* in a compilation environment: With a given
-  compilation environment, the conditional `part` directive *(if any)*
-  specifies a URI, determining the complete tree of files of *L*. Static
-  analysis of the selected conditional part files checks their directives,
-  introductory private declarations, and augmenting declarations against
-  *L*<sub>*u*</sub>, applies all augmentations in augmentation application
-  order, and verifies that every declaration requiring completion
-  *(top-level, `static`, `extension`, `extension type`, non-constant
-  `factory`, `concrete`, and introductory member declarations in
-  conditional parts)* is complete.
+- Environment-based static analysis of *L*: With a given compilation
+  environment, environment-based static analysis resolves the conditional
+  `part` directive *(if any)* to a single URI, determining the complete tree
+  of files of *L*. It checks the directives, introductory private
+  declarations, and augmenting declarations of the selected conditional part
+  subtree against *L*<sub>*u*</sub>, applies all augmentations in
+  augmentation application order, and verifies that every declaration
+  requiring completion *(top-level, `static`, `extension`, `extension type`,
+  non-constant `factory`, `concrete`, and introductory member declarations
+  in conditional parts)* is complete.
 
-  *This process is identical to the analysis and compilation process where
-  the conditional `part` directive in L (if any) has been replaced by the
-  unconditional (regular) `part` directive specifying the same choice of
-  part file.*
+  *This process is identical to analyzing and compiling L after replacing
+  the conditional `part` directive in L (if any) with the unconditional
+  (regular) `part` directive specifying the same choice of part file, as
+  performed for instance by the CFE.*
 
 ### Dynamic semantics
 
@@ -857,21 +934,6 @@ conditional parts could each introduce the same fresh private instance
 member on two different classes and conflict only when both are selected
 together).
 
-#### Should we check completeness only during compilation?
-
-Consider all `concrete` declarations in an unconditional file of a library
-_L_, as well as all declarations which are incomplete when taking only the
-unconditional part tree into account and which are incapable of being
-abstract (for example, top-level, `static`, `extension`, `extension type`,
-or non-`const` `factory` declarations).
-
-Because a library has at most one conditional `part` directive, checking
-that every branch completes all of these declarations is linear in the
-number of URIs in that directive rather than combinatorial. Even so, we
-could choose to perform this completeness check only during compilation, or
-only on explicit developer request, if loading all platform-specific part
-trees during analysis is undesirable.
-
 #### Variable declarations and `concrete`
 
 The grammar allows `concrete` on incomplete getters and setters (`concrete int
@@ -896,9 +958,10 @@ In an IDE, a developer may open a conditional part file *P* *(such as
 environment. Because *P* starts with `part of 'channel.dart';`, the tool
 can locate the parent file *F*, verify that *F* contains a
 `<partDirective>` whose `<configurableUri>` lists a URI resolving to *P*,
-and analyze *P* directly against the configuration-independent static model
-of the unconditional files of the library. In this case it doesn't need to
-load or resolve conditional part files for other platforms.
+and perform environment-free static analysis of *P* directly against the
+environment-free static model of the unconditional files of the library. In
+this case it doesn't need to load or resolve conditional part files for
+other platforms.
 
 ### AI disclosure
 
