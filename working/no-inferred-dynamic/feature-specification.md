@@ -4,7 +4,7 @@ Author: Paul Berry
 
 Status: Draft
 
-Version 1.5 (see [Changelog](#changelog) at end)
+Version 1.6 (see [Changelog](#changelog) at end)
 
 Experiment flag: no-inferred-dynamic
 
@@ -276,6 +276,84 @@ compatible as override signatures.*
 *A bound that is written as `Object` or `Object?` is unaffected:
 `class F<T extends Object> {}` already instantiates to `F<Object>`, and
 `class G<T extends Object?> {}` already instantiates to `G<Object?>`.*
+
+#### Which library's rules apply
+
+The changes above apply whenever code in a library with the feature enabled
+needs instantiate to bound: for a raw type, or for type arguments that
+inference fills in (see
+[Unconstrained type variables](#unconstrained-type-variables)). This is the
+case even if the type parameters are declared in a library without the
+feature. Conversely, code in a library without the feature still gets
+`dynamic` for an omitted bound and in cycle breaking, even if the type
+parameters are declared in a library with the feature. For example:
+
+```dart
+// lib1.dart, language version without the feature
+T make<T>() => ...;
+
+// lib2.dart, language version with the feature
+import 'lib1.dart';
+var x = make();  // make<Object?>()
+
+// lib3.dart, language version without the feature
+import 'dart:async';  // dart:async has the feature
+var c = Completer();  // Completer<dynamic>, as today
+```
+
+*Type arguments that aren't written belong to the code that omits them, not
+to the declaration. So opting a library (including a core library) into this
+feature doesn't change the type arguments filled in for its users, and code in
+a library with the feature never gets `dynamic` from instantiate to bound
+(unless a bound says `dynamic`), regardless of where the type parameter is
+declared.*
+
+*Only the type arguments being filled in follow the library that omits them.
+A bound is part of the declaration, so it has whatever meaning it has in the
+declaring library. For example, if a library without the feature declares
+`class C<T extends Box> {}`, the bound of `T` is `Box<dynamic>`, and a raw `C`
+in a library with the feature means `C<Box<dynamic>>`. The raw `Box` in the
+bound isn't instantiated again under the rules of the library using `C`.*
+
+#### Combined member signatures
+
+When a class, mixin, enum, or extension type inherits more than one signature
+for a generic member, the type parameters of its combined member signature
+have bounds computed using `NNBD_TOP_MERGE`, where an omitted bound is treated
+as `Object?` (null safety specification, "Combined member signatures"). In a
+library with the feature enabled, instantiate to bound for the combined member
+signature uses those bounds. *Since the feature treats an omitted bound the
+same as `Object?`, it doesn't matter whether a merged bound counts as omitted,
+or which of the inherited signatures comes first. The result is `dynamic` only
+if every inherited signature's bound says `dynamic`. For example:*
+
+```dart
+abstract class P { T f<T>(); }
+abstract class Q { T f<T extends Object?>(); }
+abstract class R { T f<T extends dynamic>(); }
+abstract class R2 { T f<T extends dynamic>(); }
+abstract class PQ implements P, Q {}
+abstract class QP implements Q, P {}
+abstract class PR implements P, R {}
+abstract class RR implements R, R2 {}
+
+void test(PQ pq, QP qp, PR pr, RR rr) {
+  pq.f();  // f<Object?>()
+  qp.f();  // f<Object?>()
+  pr.f();  // f<Object?>()
+  rr.f();  // f<dynamic>()
+}
+```
+
+*The specifications don't say what instantiate to bound gives for a combined
+member signature in a library without the feature (see
+[Specification cleanups](#specification-cleanups)). The CFE's result depends
+on which inherited signature comes first, and the analyzer is being changed to
+match it ([sdk CL 590576][]). In such a library, `pq.f()` is `f<dynamic>()`,
+`qp.f()` is `f<Object?>()`, and `pr.f()` and `rr.f()` are `f<dynamic>()`.
+This feature doesn't change that.*
+
+[sdk CL 590576]: https://dart-review.googlesource.com/c/sdk/+/590576
 
 ### Type inference
 
@@ -817,6 +895,39 @@ the same either way, since the two types are mutual subtypes. The difference
 can only be observed through `Type` objects, for example obtained using
 `runtimeType`, and inspected using `==` or `toString()`.
 
+When a dynamic invocation of a generic function omits the type arguments,
+they're filled in using instantiate to bound, under the rules of the library
+declaring the type parameters rather than the invoking library. *This is an
+exception to the rule in
+[Which library's rules apply](#which-librarys-rules-apply): a dynamic
+invocation has no static type arguments to fill in at compile time, so the
+invoking library's rules can't be applied.* So if the type parameters are
+declared in a library with the feature enabled, the type arguments are
+affected by both of the feature's changes to instantiate to bound (see
+[Instantiate to bound](#instantiate-to-bound)): an omitted bound gives
+`Object?` (was `dynamic`), and so does cycle breaking, for a bound that refers
+to a type parameter (as in `T extends Comparable<T>`). For example:
+
+```dart
+List<T> f<T>() => <T>[];  // in a library with the feature enabled
+
+void g(dynamic h) {
+  print(h().runtimeType);   // g(f) prints List<Object?> (was List<dynamic>)
+}
+```
+
+This applies to generic functions, methods (including inherited ones and
+`call` methods), and function literals, however they're invoked dynamically
+(including through a static type of `Function`, and using `Function.apply`).
+For a torn-off generic constructor, the type parameters in question are those
+of the class, extension type, or typedef, as appropriate. For a `noSuchMethod`
+forwarder, the type parameters in question are those of the member signature
+it implements, so the type arguments are filled in under the rules of the
+library declaring that member. If the forwarder implements a combined member
+signature, which has no single declaration, they're filled in under the rules
+of the library containing the class or enum that induces the combined member
+signature (see [Combined member signatures](#combined-member-signatures)).
+
 Some changes make a reified type more specific, though, and those can also
 change the outcome of `is` and `as` checks, and of dynamic invocations:
 
@@ -865,7 +976,9 @@ interact with libraries that have earlier language versions.
 **Each declaration has one type, determined by the language version of the
 library that declares it.** Every reader sees that type, regardless of its own
 language version. Likewise, the type of an expression is determined by the
-rules of the library containing it.
+rules of the library containing it, including any type arguments filled in by
+instantiate to bound or by inference (see
+[Which library's rules apply](#which-librarys-rules-apply)).
 
 ```dart
 // lib1.dart, language version without the feature
@@ -903,7 +1016,10 @@ error.*
 explicit before the language version is bumped, opting a library into this
 feature doesn't change any type its users see. Its users are only affected if
 its author later changes a declaration's type, for example from `List<dynamic>`
-to `List`, which is an ordinary API change.*
+to `List`, which is an ordinary API change. The one exception is dynamic
+invocations: at runtime, a dynamic invocation of one of the library's generic
+functions that omits the type arguments may get `Object?` instead of `dynamic`
+(see [Runtime semantics](#runtime-semantics)).*
 
 *A class on an older language version that overrides a member declared in a
 library with the feature enabled gets that member's types through override
@@ -1069,13 +1185,18 @@ to be written. Fixes that would insert `Object?` (which some existing tools do
 when adding a type annotation) aren't semantics-preserving where the current
 type is `dynamic`; the migration must insert `dynamic` there.
 
-Two cases don't need migration:
+Three cases don't need migration, or can't be migrated:
 
 *   The greatest-closure change for conditional expressions, `??`, and `??=`
     only changes what the CFE does. The analyzer already uses `Object?`, so any
     affected code already shows an analyzer error.
 *   The element type of a generator declared to return a supertype of `Object`
     can't be observed at compile time; only the reified type argument changes.
+*   The type arguments filled in for a dynamic invocation of a generic function
+    declared in the library (see [Runtime semantics](#runtime-semantics)) can
+    only be observed at runtime. Preserving them would mean changing the
+    function's declared bounds (for example, to `extends dynamic`), which
+    would change its API, so the migration leaves them alone.
 
 As indicated in the table above, one case can't always be migrated
 mechanically: a generator function literal with no `yield`, such as
@@ -1282,6 +1403,14 @@ the specification as it's implemented today.
 *   "Overview": the statement that omitted type annotations are "generally
     filled in with the type `dynamic`" predates instantiate to bound and type
     inference, and should be updated to describe them instead.
+*   "Combined Member Signatures" (and the null safety specification's
+    corresponding section): the specifications don't say what instantiate to
+    bound gives for the type parameters of a combined member signature (see
+    [Combined member signatures](#combined-member-signatures)). For libraries
+    without this feature, the behavior of the implementations should be
+    specified ([language#4876][]).
+
+[language#4876]: https://github.com/dart-lang/language/issues/4876
 
 The following items in the language specification need to change to match the
 new behavior:
@@ -1550,6 +1679,19 @@ Considerations:
     return `Object?`), each of which would be a breaking change of its own?
 
 ## Changelog
+
+### 1.6
+
+-   Specify that instantiate to bound follows the language version of the
+    library containing the code that needs it, not the library declaring
+    the type parameters, and that a dynamic invocation follows the
+    declaring library.
+-   Specify instantiate to bound for the type parameters of combined member
+    signatures, and add the missing pre-feature specification of them to
+    Specification cleanups.
+-   Note in Language versioning and Migration that opting a library in can
+    change the type arguments filled in for dynamic invocations of its
+    generic functions.
 
 ### 1.5
 
