@@ -18,6 +18,8 @@ This feature removes the places where Dart's type inference produces the type
 *   When a top-level function, method, or function type has no declared return
     type and override inference doesn't provide one, its return type is
     `void` (or `Object?`, for a getter or an operator).
+*   Invoking an expression whose static type is `Function` is a compile-time
+    error, as if `Function` had no `call` method.
 
 A developer who actually wants dynamic dispatch says so by writing `dynamic`.
 
@@ -48,6 +50,12 @@ have type `dynamic`, and so does a local variable initialized from them. That
 `dynamic` follows from the declaration of `d`, by way of the rules for dynamic
 invocations. What changes is that inference no longer *invents* `dynamic` where
 nothing in the program says so.
+
+There's one other place where Dart performs dynamic invocations without a
+`dynamic` in sight: invoking an expression whose static type is `Function`,
+which is treated just like invoking `dynamic`. This proposal makes that an
+error too (see [Invoking `Function`](#invoking-function)), so that every
+dynamic invocation can be traced to a `dynamic` in the source.
 
 ### Example: raw types silently defeat the type system
 
@@ -158,7 +166,7 @@ for an omitted bound; see [Instantiate to bound](#instantiate-to-bound).)*
 *This section is informal. The normative rules are in
 [Static semantics](#static-semantics).*
 
-The changes follow three rules:
+The changes follow four rules:
 
 *   **A type argument that inference would have to invent becomes `Object?`.**
     This covers raw types (`List` means `List<Object?>`), unconstrained type
@@ -177,6 +185,11 @@ The changes follow three rules:
     whose body refers to the function itself can't have its return type
     inferred, so if it has no declared return type, that's a compile-time
     error.)*
+*   **`Function` can't be invoked.** Invoking an expression whose static type
+    is `Function` (as in `f()` or `f.call()`) is a compile-time error, rather
+    than a dynamic invocation. A developer who wants a dynamic invocation casts
+    to `dynamic`; one who knows the function's type casts to that type, or,
+    better, declares it.
 
 Why treat variables and parameters differently from return types? Filling in
 `Object?` as the type of a variable or parameter is rarely what the author
@@ -231,6 +244,7 @@ Some notes:
 | `fib(int n) => ... fib(n - 1) ...;` (local) | returns `dynamic` | error |
 | `var f = () sync* {};` | `Iterable<dynamic>` (analyzer) or `Iterable<Null>` (CFE) | `Iterable<Never>` |
 | `Object f() sync* { ... }` | element type `dynamic` | element type `Object?` |
+| `Function f; f();` | dynamic invocation | error |
 
 ## Static semantics
 
@@ -848,6 +862,92 @@ augment void f([x = 0]) {}
 
 [augmentations]: ../augmentations/feature-specification.md
 
+### Invoking `Function`
+
+In a library with the feature enabled, the type `Function` behaves as if it
+had no member named `call`. The language specification has several rules that
+treat a `Function` bounded type (`Function`, or a type variable or promoted
+type variable whose bound is `Function` bounded) as if it had such a member.
+In such a library, they don't apply:
+
+*   **Function invocation** ("Binding Actuals to Formals"): it's a
+    compile-time error to invoke an expression whose static type is `Function`
+    bounded, as in `f(args)`, or a getter or field whose type is `Function`
+    bounded, as in `o.callback(args)` (and likewise for `super.callback(args)`,
+    `C.callback(args)`, and `E(o).callback(args)`), rather than performing a
+    dynamic invocation.
+*   **Ordinary method invocation** ("Ordinary Invocation"): it's a
+    compile-time error to invoke a method named `call` on a receiver whose
+    static type is `Function` bounded, as in `f.call(args)` or
+    `f?.call(args)`.
+*   **Method extraction** ("Getter Access and Method Extraction"): it's a
+    compile-time error to tear off `call` from a receiver whose static type is
+    `Function` bounded, as in `f.call` or `f?.call`. Since an object pattern
+    reads its fields using property extraction, this also makes an object
+    pattern such as `Function(:var call)` an error.
+*   **Extensions** ("Applicability of an Extension" and "The call Member of an
+    Extension"): a `Function` bounded type is no longer considered to have a
+    member named `call`. So an extension that declares a member named `call`
+    can apply to a receiver whose static type is `Function` bounded, as it can
+    for any other type with no member named `call`, and then the errors above
+    don't occur. For example, with `extension E on Object { void call(int x)
+    {} }` in scope, `f(1)` and `f.call(1)` invoke `E.call`.
+
+*The same applies when the receiver's static type is `Function?` (or another
+nullable `Function` bounded type), whether the access is null-aware or not:
+`Function` has no `call` member to look up.*
+
+```dart
+class C {
+  void call(int x) {}
+}
+
+void f(Function g, Function? n, void Function(int) h, Object? o) {
+  g(1);                         // Error.
+  g.call(1);                    // Error.
+  var c = g.call;               // Error.
+  n?.call(1);                   // Error.
+  n!(1);                        // Error.
+  var d = n?.call;              // Error.
+  if (o case Function(:var call)) {} // Error.
+  (g as dynamic)(1);            // OK: an explicit dynamic invocation.
+  (g as void Function(int))(1); // OK: a cast to a function type.
+  h(1);                         // OK: h has a function type.
+  Function.apply(g, [1]);       // OK: Function.apply takes a Function.
+  if (o is Function) {}         // OK.
+  Function k = C();             // OK: implicitly tears off C.call.
+}
+```
+
+*Today, invoking a `Function` is a dynamic invocation: its arguments are only
+checked at runtime, just as for `dynamic`. But nothing in the source says so,
+and the type `Function` is often written where a specific function type was
+intended (for example, a callback that's always called with no arguments).
+Making the invocation an error means that every dynamic invocation in a
+library with the feature enabled can be traced to a type that is, or was cast
+to, `dynamic`. It also makes `Function` a tag interface for function types,
+just as `Record` is for record types: a supertype of all function types, with
+only the members of `Object`.*
+
+*Tearing off `f.call` can't cause a dynamic invocation by itself (it just
+evaluates to `f`), but we're making it an error too, so that `Function`
+consistently has no `call` member.*
+
+*This also resolves a concern about least upper bounds. When two function
+types have different shapes (for example, different numbers of positional
+parameters), their least upper bound is `Function`, so today inference can
+produce an expression that can be invoked with no compile-time checking:*
+
+```dart
+void f(bool b) {
+  var g = b ? (int x) => x : () => '';  // g has type Function.
+  g(1, 2, 3);  // Today: accepted, throws at runtime. With this feature: error.
+}
+```
+
+*With this feature, the least upper bound is still `Function`, but such an
+expression can no longer be invoked without casting to `dynamic`.*
+
 ### What doesn't change
 
 *   **Explicit `dynamic`** keeps its meaning, and so does everything derived from
@@ -918,15 +1018,16 @@ void g(dynamic h) {
 
 This applies to generic functions, methods (including inherited ones and
 `call` methods), and function literals, however they're invoked dynamically
-(including through a static type of `Function`, and using `Function.apply`).
-For a torn-off generic constructor, the type parameters in question are those
-of the class, extension type, or typedef, as appropriate. For a `noSuchMethod`
-forwarder, the type parameters in question are those of the member signature
-it implements, so the type arguments are filled in under the rules of the
-library declaring that member. If the forwarder implements a combined member
-signature, which has no single declaration, they're filled in under the rules
-of the library containing the class or enum that induces the combined member
-signature (see [Combined member signatures](#combined-member-signatures)).
+(including through a static type of `Function` in a library without the
+feature, and using `Function.apply`). For a torn-off generic constructor, the
+type parameters in question are those of the class, extension type, or
+typedef, as appropriate. For a `noSuchMethod` forwarder, the type parameters
+in question are those of the member signature it implements, so the type
+arguments are filled in under the rules of the library declaring that member.
+If the forwarder implements a combined member signature, which has no single
+declaration, they're filled in under the rules of the library containing the
+class or enum that induces the combined member signature (see
+[Combined member signatures](#combined-member-signatures)).
 
 Some changes make a reified type more specific, though, and those can also
 change the outcome of `is` and `as` checks, and of dynamic invocations:
@@ -1012,6 +1113,11 @@ on language version 2.17, before horizontal inference, sees the type of
 even though the same initializer inferred in the 2.17 library would be an
 error.*
 
+*Similarly, the rule in [Invoking `Function`](#invoking-function) follows the
+library containing the invocation. Invoking a `Function`-typed declaration
+is an error in a library with the feature enabled, wherever the declaration
+is, and it's still allowed in a library without the feature.*
+
 *Because the migration (see [Migration](#migration)) makes every affected type
 explicit before the language version is bumped, opting a library into this
 feature doesn't change any type its users see. Its users are only affected if
@@ -1058,6 +1164,8 @@ that library in these ways:
     error.
 *   Recursive local functions with no declared return type become
     compile-time errors.
+*   Invoking an expression whose static type is `Function` becomes a
+    compile-time error (see [Invoking `Function`](#invoking-function)).
 
 Some specific cases are worth calling out:
 
@@ -1089,6 +1197,15 @@ Some specific cases are worth calling out:
 
     The migration (see [Migration](#migration)) preserves the old behavior,
     since it makes the `dynamic` explicit.
+
+    Similarly, an extension that declares a member named `call` and applies
+    to `Function` (for example, an extension on `Object`) never applies to a
+    receiver of type `Function` today, but does with this feature (see
+    [Invoking `Function`](#invoking-function)). So invoking a `Function`
+    could silently start invoking the extension's `call` instead of
+    performing a dynamic invocation. The migration prevents this too, since
+    it casts such invocations to `dynamic`. Extensions declaring `call` on
+    `Function`, `Object`, or `Object?` are expected to be very rare.
 
 *   **Error handlers taking `Function`.** The parameter of `Future.catchError`,
     the `onError` parameter of `Future.then`, and the `onError` parameter of
@@ -1143,9 +1260,10 @@ Some specific cases are worth calling out:
 The intended migration is `dart migrate`, which enables a set of lints and
 applies their quick fixes *before* the project's language version is bumped.
 Each lint runs under the old language version and finds the places where
-inference *will* behave differently once the feature is enabled; each fix makes
-the old behavior explicit, usually by inserting `dynamic`. After that, bumping
-the language version changes nothing.
+inference (or, for invocations of `Function`, invocation) *will* behave
+differently once the feature is enabled; each fix makes the old behavior
+explicit, usually by inserting `dynamic`. After that, bumping the language
+version changes nothing.
 
 Under this approach, a site where the feature reports an error costs the same
 to migrate as a site where it changes a type (to `Object?`, `void`, `Null`,
@@ -1179,6 +1297,7 @@ both change meaning under this feature.
 | Recursive local functions | none for local functions | add the return type the function has today (inferred from its body, with the recursive calls typed as `dynamic`) |
 | Greatest closure (function literal returns) | none | add explicit types |
 | Generators with no `yield` (function literals and local functions) | none | local functions: add a return type such as `Iterable<dynamic>`; function literals can't declare a return type, so they need an explicit context type or manual attention |
+| Invocations of an expression whose static type is `Function` bounded (including type variables bounded by `Function`, invocations through `call`, and tear-offs of `call`), and object patterns that read `call` from a `Function` bounded type | `avoid_dynamic_calls` (which also flags invocations of `dynamic`) | invocations: add `as dynamic`, as in `(f as dynamic)(args)`, or `(f as dynamic)?.call(args)` to keep null-shorting (see below for a better fix); tear-offs of `f.call` or `f?.call`: remove `.call` or `?.call`, which gives the same value and static type; object patterns such as `Function(:var call)`: manual attention (for example, bind the matched value itself) |
 
 None of the existing diagnostics has a quick fix today, so all the fixes need
 to be written. Fixes that would insert `Object?` (which some existing tools do
@@ -1231,6 +1350,22 @@ Some fixes can do better than inserting `dynamic`:
         a value, when `T` isn't nullable) becomes a compile-time error.
     *   The `onError` parameters of `Future.then` and `Stream.listen` have no
         equivalent.
+*   **Invocations of `Function`:** instead of inserting `as dynamic`, a fix can
+    change the `Function`-typed declaration's type to a specific function
+    type, when it can verify that the change preserves the program's
+    behavior. That requires that:
+    *   the declaration is only visible in the library (usually a local
+        variable or a private declaration);
+    *   every value that can flow into it has a more specific function type,
+        and every use of it is compatible with that type; and
+    *   the change doesn't affect any other inferred or reified type in the
+        library. For example, if the value is put into a list literal with no
+        context type, the list's reified type argument would change, so the
+        fix must either leave the declaration alone or also give the list an
+        explicit type argument.
+
+    In a sample of Google's internal code, the first two conditions held for
+    about a third of the sites where a specific function type would fit.
 
 Inserting `dynamic` everywhere is conservative. In many places, changing a
 type from `dynamic` to `Object?` would make no difference (for example, a raw
@@ -1425,6 +1560,15 @@ new behavior:
     cover a literal with no elements. These sections should say that such a
     literal gets `Object?` type arguments (or defer to generic inference and
     instantiate to bound, which gives the same result).
+*   "Binding Actuals to Formals", "Ordinary Invocation", and "Getter Access and
+    Method Extraction": the rules that treat a `Function` bounded receiver like
+    `dynamic` for invocations and for `call` should apply only in libraries
+    without the feature (see [Invoking `Function`](#invoking-function)).
+*   "Applicability of an Extension" and "The call Member of an Extension": the
+    rules that consider `Function` to have a member named `call` should apply
+    only in libraries without the feature. (Both say "the type `Function`",
+    but the implementations treat a type variable bounded by `Function` the
+    same way; with the feature, neither has a member named `call`.)
 
 The type inference specification (`resources/type-system/inference.md`) needs
 these updates to match:
@@ -1605,56 +1749,6 @@ Considerations:
     declarations must then match it. Which model is intended, and what does
     it imply for parameters, fields, and top-level variables whose types are
     omitted?
-*   **Least upper bounds that produce `Function`.** When the least upper bound
-    of two function types with different shapes (different numbers of
-    positional parameters, or different named parameters) is computed, the
-    result is `Function`. An invocation of an expression whose static type is
-    `Function` isn't checked at compile time; its arguments are only checked
-    at runtime, just as for `dynamic`. So inference can invent this kind of
-    dynamic behavior even though nothing in the program asks for it:
-
-    ```dart
-    void f(bool b) {
-      var g = b ? (int x) => x : () => '';  // g has type Function.
-      g(1, 2, 3);  // Accepted at compile time; throws at runtime.
-    }
-    ```
-
-    One possible fix is for the least upper bound of two such function types
-    to be `Object` instead of `Function`. That would be a breaking change of
-    its own: code that invokes the result of such an expression, or passes it
-    where a `Function` is expected, would break. In Google's internal
-    codebase, only a handful of sites rely on such a least upper bound being
-    callable.
-    If one of the two types is `Function` itself, though, the result should
-    still be `Function`, since `Function` is a supertype of every function
-    type. That makes the least upper bound depend on the order in which it's
-    computed for three or more types (as for the branches of a `switch`
-    expression): with function types `A` and `B` of different shapes,
-    combining `A` with `Function` first gives `Function`, and then combining
-    `Function` with `B` gives `Function`; but combining `A` with `B` first
-    gives `Object`, and then combining `Object` with `Function` gives
-    `Object`. (The least upper bound is already order-dependent in other
-    ways.) Should this feature include that change?
-
-    Another possible fix is to keep the least upper bound as it is, but stop
-    allowing dynamic invocation of an expression whose static type is
-    `Function`, so that invoking it requires a cast such as `as dynamic` (or
-    to a specific function type). `Function` would remain the supertype of
-    all function types, and would become a tag interface like `Record`, with
-    only the instance members of `Object`. That would also cover code that
-    declares a type as `Function` explicitly, so it would probably be
-    considerably more breaking, and it's being measured. A milder variant
-    would keep such invocations valid but report a warning, with a cast as the
-    way to silence it. The existing `avoid_dynamic_calls` lint already does
-    this (for invocations on both `dynamic` and `Function`), but it's opt-in.
-
-    *The analogous case for records doesn't have this problem. The least upper
-    bound of two record types with different shapes is `Record`, but the only
-    members of `Record` are those of `Object`, so a value of static type
-    `Record` can't be invoked, and its fields can't be accessed without a
-    cast. A record literal whose context type is `Record` is inferred the same
-    way as one with no context type.*
 *   **Normalizing `dynamic` and `Object?` at runtime.** Should `Type` objects
     for types that differ only in `dynamic` versus `Object?` be equal, so that,
     for example, the `Type` objects for `List<dynamic>` and `List<Object?>` are
@@ -1677,6 +1771,11 @@ Considerations:
     preserving their current types, or should some of these declarations be
     changed alongside this feature (for example, to `Future<void>`, or to
     return `Object?`), each of which would be a breaking change of its own?
+    *(Separately, some core library code invokes `Function`-typed values
+    internally; for example, `dart:async` invokes the error handlers passed
+    to `Future.catchError` and `Stream.listen`. Those invocations will need
+    casts when the core libraries are opted in, but that's internal to the
+    core libraries and doesn't affect users.)*
 
 ## Changelog
 
@@ -1692,6 +1791,13 @@ Considerations:
 -   Note in Language versioning and Migration that opting a library in can
     change the type arguments filled in for dynamic invocations of its
     generic functions.
+-   Make invoking an expression whose static type is `Function` (including
+    through `call`, and tearing off `call`) a compile-time error, as if
+    `Function` had no `call` method; an extension's `call` member can then
+    apply to it. Update Motivation, Overview, Language versioning,
+    Compatibility, Migration, and Specification cleanups to match.
+-   Remove the open question about least upper bounds that produce
+    `Function`, which this resolves.
 
 ### 1.5
 
