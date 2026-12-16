@@ -372,6 +372,24 @@ chosen unless one or more `<configurationUri>` tests evaluate to true in
 the compilation environment, in which case the `<uri>` of the first such
 `<configurationUri>` in source order is chosen.*
 
+For any Dart file *F* *(either the library file of a library or a part file)*,
+the _unconditional subtree_ of *F* is *F* together with every part file
+reachable from *F* through one or more *unconditional* `part` directives.
+
+For a library *L* with library file *F*<sub>0</sub>:
+
+- The _unconditional files_ of *L* are the files in the unconditional subtree
+  of *F*<sub>0</sub>.
+
+- A _conditional part file_ of *L* (in a given compilation environment) is any
+  part file of *L* that is not an unconditional file of *L*.
+
+  *Equivalently, a part file of *L* is a conditional part file if and only
+  if the path of `part` directives from *F*<sub>0</sub> to that file
+  contains at least one conditional `part` directive. Every sub-part
+  included by a conditional part file, whether unconditionally or
+  conditionally, is therefore also a conditional part file.*
+
 We say that a Dart file *F* _includes_ the part file *P* denoted by the URI *U*
 specified by a `<partDirective>` in *F* (resolved relative to the URI of *F*).
 
@@ -383,14 +401,16 @@ specified by a `<partDirective>` in *F* (resolved relative to the URI of *F*).
   or if the `<uri>` in the leading `<partHeader>` (`part of <uri>;`) of *P*,
   resolved relative to *U*, does not denote *F*.
 
-- It is a **compile-time error** if a conditional part file contains a
-  conditional `part` directive, or if the unconditional files of a library
-  *L* together contain more than one conditional `part` directive. *Hence,
-  a library has at most one conditional `part` directive, which occurs in
-  an unconditional file, and each selected conditional part is included
-  together with the entire unconditional file tree under it. There are no
-  nested conditional parts and no combinations of independent conditional
-  `part` directives in the same library.*
+- It is a **compile-time error** if the unconditional files of a library
+  *L* together contain more than one conditional `part` directive, or if
+  the unconditional subtree of a part file *P* included by a conditional
+  `part` directive contains more than one conditional `part` directive.
+  *Hence, conditional `part` directives can be nested, forming a tree of
+  conditional choices, while avoiding combinations of independent
+  conditional `part` directives in the same library. In any compilation
+  environment, the selected conditional parts form a single chain of
+  unconditional subtrees ending at a leaf subtree with no conditional
+  `part` directive.*
 
 - All part-tree well-formedness rules from [Parts with Imports][] apply to the
   tree of included part files of a library *L*: it is a **compile-time error**
@@ -401,20 +421,6 @@ specified by a `<partDirective>` in *F* (resolved relative to the URI of *F*).
   
   *The package restriction may need to be lifted in order to support
   dynamic libraries. This topic is not covered in this document.*
-
-For a library *L* with library file *F*<sub>0</sub>:
-
-- The _unconditional files_ of *L* are *F*<sub>0</sub> together with every part
-  file reachable from *F*<sub>0</sub> through one or more *unconditional*
-  `part` directives.
-
-- A _conditional part file_ of *L* (in a given compilation environment) is any
-  part file of *L* that is not an unconditional file of *L*.
-
-  *Equivalently, a part file of *L* is a conditional part file if and only
-  if the path of `part` directives from *F*<sub>0</sub> to that file
-  contains a conditional `part` directive. Every sub-part included by a
-  conditional part file is therefore also a conditional part file.*
 
 Finally, we reduce the support for private property promotions: a private
 instance variable or private getter whose introductory declaration occurs
@@ -432,13 +438,15 @@ one of two forms:
   environment _E_. In _E_, every `<configurableUri>` in the program
   *(including every conditional `part` directive)* selects a single URI
   according to the configurable URI selection rules. For each library _L_,
-  the part file denoted by the selected URI *(if L has a conditional
-  `part` directive)* and the unconditional sub-part tree under it are
-  included in _L_. Library _L_ is then analyzed just as if its conditional
-  `part` directive had been replaced by an unconditional `part` directive
-  specifying that same URI, with the additional compile-time errors
-  specified in 'The `concrete` modifier' and 'Restrictions on conditional
-  part files' enforced.
+  starting from the unconditional files *L*<sub>*u*</sub> of _L_, if the
+  current unconditional subtree contains a conditional `part` directive,
+  the part file denoted by its selected URI and its unconditional subtree
+  are included in _L_, repeating recursively until an unconditional subtree
+  with no conditional `part` directive is reached. Library _L_ is then analyzed just as if every
+  included conditional `part` directive had been replaced by an
+  unconditional `part` directive specifying that same selected URI, with
+  the additional compile-time errors specified in 'The `concrete` modifier'
+  and 'Restrictions on conditional part files' enforced.
 
   *For example, a compiler such as the CFE performs environment-based static
   analysis for a target compilation environment before code generation.*
@@ -464,16 +472,26 @@ one of two forms:
   if *L*<sub>*u*</sub> contains no conditional `part` directive,
   completeness of all declarations in *L*<sub>*u*</sub> is checked as usual.
 
-When performing static analysis of a conditional part file _P_ itself, the
-entire conditional part subtree containing _P_ *(that is, the branch of the
-library's conditional `part` directive containing _P_, together with all
-unconditional sub-parts under it)* is treated as present together with
-*L*<sub>*u*</sub>, while all other branches of the conditional `part`
-directive are treated as if they were not present. All completeness checks
-and all restrictions on conditional part files apply to that branch. *In
-other words, static analysis of a conditional part file is an
-environment-based static analysis of the library assuming a compilation
-environment that selects this part file.*
+When performing static analysis of a conditional part file _P_ itself, a
+leaf configuration containing _P_ is selected: walking `part of` directives
+from _P_ up to the library file uniquely determines the selected branch of
+every ancestor conditional `part` directive; if the unconditional subtree
+containing _P_ itself contains a conditional `part` directive, a branch is
+also chosen recursively at that directive *(and any nested conditional
+`part` directives below it)* until a leaf unconditional subtree is reached.
+The unconditional subtrees along the resulting chain are treated as present
+together with *L*<sub>*u*</sub>, while all other branches of those
+conditional `part` directives are treated as if they were not present. All
+completeness checks and all restrictions on conditional part files apply to
+the included conditional part files. *In other words, static analysis of a
+conditional part file is an environment-based static analysis of the
+library assuming a compilation environment that selects a leaf
+configuration containing this part file. For a leaf conditional part file,
+that configuration is unique; for an intermediate conditional part file
+whose unconditional subtree contains a nested conditional `part` directive,
+static analysis may depend on which leaf branch beneath it is chosen, so
+verifying it across all environments analyzes each leaf configuration
+beneath it.*
 
 #### The `concrete` modifier
 
@@ -517,7 +535,7 @@ It is a **compile-time error** if:
 
 - A declaration with the modifier `concrete` is not complete after all
   augmentations in the library including those in the included conditional
-  part subtree have been applied, during environment-based static analysis
+  part files have been applied, during environment-based static analysis
   *(or of the unconditional files when they contain no conditional `part`
   directive)*. In particular, unlike an unmarked incomplete generative
   constructor, a `concrete` generative constructor is not implicitly
@@ -575,7 +593,7 @@ the augmentation context of *D* occurs in an unconditional file.
 *The declaration which is augmented by *D* according to [Augmentations][]
 can itself be an augmenting declaration in a conditional part. The rules
 below refer to the introductory declaration, such that they also apply
-when a conditional part contains several augmenting declarations of the
+when conditional part files contain several augmenting declarations of the
 same declaration.*
 
 - **Export**: It is a **compile-time error** for a conditional part to
@@ -627,12 +645,12 @@ same declaration.*
   - _n_ is not `==`, `hashCode`, or `noSuchMethod`.
   - _D_ inherits a declared concrete implementation of _n_ *(not an
     implicitly induced `noSuchMethod` forwarder)* in the unconditional
-    files, and _D_<sub>m</sub> is a complete declaration, or it is
-    completed by an augmenting declaration in the same conditional part
-    file or in the file tree under it. _D_<sub>m</sub> has the same member
-    signature as said inherited implementation, and as the combined member
-    signature of the same name in the direct superinterfaces of _D_. *The
-    inherited implementation must be a valid implementation of n in D.*
+    files, and _D_<sub>m</sub> is complete after all augmentations in the
+    included conditional part files have been applied. _D_<sub>m</sub> has
+    the same member signature as said inherited implementation, and as the
+    combined member signature of the same name in the direct
+    superinterfaces of _D_. *The inherited implementation must be a valid
+    implementation of n in D.*
   - No top-level declaration, import prefix, or imported declaration with
     the basename of _n_ is in scope at an unconditional declaration of _D_,
     and no unconditional declaration of _D_ has the basename of _n_ as the
@@ -648,11 +666,11 @@ same declaration.*
 - **Introduce incomplete member**: It is a **compile-time error** for an
   augmenting declaration in a conditional part that augments an
   unconditional declaration to contain an introductory instance member
-  declaration that is not complete after all augmentations in the
-  conditional part have been applied.  *The conditional code cannot add an
-  obligation to implement a member, private or public, to be fulfilled by
-  code in unconditional files, or at some other location in downstream
-  code.*
+  declaration that is not complete after all augmentations in the included
+  conditional part files have been applied.  *The conditional code cannot
+  add an obligation to implement a member, private or public, to be
+  fulfilled by code in unconditional files, or at some other location in
+  downstream code.*
 
   *Note that for downstream code in other libraries, an unimplemented
   private member in an `abstract` class does not cause a compile-time
@@ -693,8 +711,8 @@ same declaration.*
     *In other words, a conditional part can add a private instance member
     with a fresh name to a single type declared in an unconditional file,
     provided no concrete unconditional class or enum implements _D_ without
-    inheriting from _D_. Introductory type declarations in the conditional
-    part can override it.*
+    inheriting from _D_. Introductory type declarations in conditional part
+    files can override it.*
 
 - **Introduce extension member**: It is a **compile-time error** for an
   `extension` declaration in a conditional part *(whether introductory or
@@ -734,7 +752,7 @@ same declaration.*
   unconditional files.*
 
 - **Introduce private**: It is a **compile-time error** for a conditional
-  part _F_ to contain an introductory declaration _D_ whose name _n_ is
+  part to contain an introductory declaration _D_ whose name _n_ is
   private, unless one of the following conditions hold:
   - No name whose basename is the basename of _n_ occurs in an
     unconditional file in the file tree of the enclosing library.
@@ -743,8 +761,8 @@ same declaration.*
     direct superinterfaces of the enclosing type-introducing declaration
     _D_<sub>t</sub>. Moreover, if _D_<sub>t</sub> inherits an
     implementation of _n_ then it must have the same signature as _D_, and
-    _D_ must be complete, or it must be completed by an augmentation in the
-    same conditional part file _F_ or in a file in the file tree under _F_.
+    _D_ must be complete after all augmentations in the included
+    conditional part files have been applied.
 
 - **Disruptive completion**: It is a **compile-time error** for an
   augmenting declaration in a conditional part that augments an
@@ -829,20 +847,27 @@ of *L*.
   compile-time errors.
 
 - Environment-based static analysis of *L*: With a given compilation
-  environment, environment-based static analysis resolves the conditional
-  `part` directive *(if any)* to a single URI, determining the complete tree
-  of files of *L*. It checks the directives, introductory private
-  declarations, and augmenting declarations of the selected conditional part
-  subtree against *L*<sub>*u*</sub>, applies all augmentations in
-  augmentation application order, and verifies that every declaration
-  requiring completion *(top-level, `static`, `extension`, `extension type`,
-  non-constant `factory`, `concrete`, and introductory member declarations
-  in conditional parts)* is complete.
+  environment, environment-based static analysis resolves each reached
+  conditional `part` directive *(if any)* to a single URI, recursively
+  determining the complete tree of files of *L*. It checks the directives,
+  introductory private declarations, and augmenting declarations of the
+  included conditional part files against *L*<sub>*u*</sub>, applies all
+  augmentations in augmentation application order, and verifies that every
+  declaration requiring completion *(top-level, `static`, `extension`,
+  `extension type`, non-constant `factory`, `concrete`, and introductory
+  member declarations in conditional parts)* is complete.
 
   *This process is identical to analyzing and compiling L after replacing
-  the conditional `part` directive in L (if any) with the unconditional
-  (regular) `part` directive specifying the same choice of part file, as
-  performed for instance by the CFE.*
+  each included conditional `part` directive in L (if any) with the
+  unconditional (regular) `part` directive specifying the same choice of
+  part file, as performed for instance by the CFE. Because each
+  unconditional subtree has at most one conditional `part` directive, every
+  valid configuration of L corresponds to a single leaf in the tree of
+  conditional choices; consequently, performing environment-free static
+  analysis of L and environment-based static analysis for each reachable
+  branch (covering every reachable leaf configuration) suffices to verify
+  that downstream code will not break for any valid compilation
+  environment.*
 
 ### Dynamic semantics
 
@@ -918,21 +943,27 @@ that are already unambiguously non-abstract.
 
 #### Restrict parts such that a conditional part is the only part directive
 
-This specification allows at most one conditional `part` directive in the
-unconditional files of a library, alongside any number of unconditional
-`part` directives, and each conditional part branch may itself have a tree
-of unconditional sub-parts.
+This specification allows at most one conditional `part` directive in each
+unconditional subtree *(both in the unconditional files of a library and in
+the unconditional subtree of each conditional part branch)*, alongside any
+number of unconditional `part` directives. Conditional `part` directives
+can therefore be nested—for example, a `dart:io` conditional part can
+import `dart:io`, share common implementation code, and use a nested
+conditional `part` directive to choose between OS-specific sub-parts—while
+keeping the number of distinct library configurations equal to the number
+of leaf branches rather than combinatorial.
 
-We could go even further and require that a conditional `part` directive
-must be the _only_ `part` directive in the library, though unconditional
-`part` directives do not introduce any configuration combinations and are
-straightforward to keep. Conversely, allowing multiple independent
-conditional `part` directives in the same library would create a
-combinatorial explosion in completeness checking and would break standalone
-analysis of a single conditional part branch (for example, two independent
-conditional parts could each introduce the same fresh private instance
-member on two different classes and conflict only when both are selected
-together).
+We could go even further and disallow nested conditional `part` directives
+or require that a conditional `part` directive must be the _only_ `part`
+directive in the library, though unconditional `part` directives and nested
+conditional `part` directives do not introduce combinations of independent
+choices and are straightforward to keep. Conversely, allowing multiple
+independent conditional `part` directives in the same unconditional subtree
+would create a combinatorial explosion in completeness checking and would
+break standalone analysis of a single leaf branch (for example, two
+independent conditional parts could each introduce the same fresh private
+instance member on two different classes and conflict only when both are
+selected together).
 
 #### Variable declarations and `concrete`
 
@@ -955,13 +986,20 @@ abstract `concrete` setter declaration.
 
 In an IDE, a developer may open a conditional part file *P* *(such as
 `channel_js.dart`)* that is not selected by the tool's default compilation
-environment. Because *P* starts with `part of 'channel.dart';`, the tool
-can locate the parent file *F*, verify that *F* contains a
-`<partDirective>` whose `<configurableUri>` lists a URI resolving to *P*,
-and perform environment-free static analysis of *P* directly against the
-environment-free static model of the unconditional files of the library. In
-this case it doesn't need to load or resolve conditional part files for
-other platforms.
+environment. Because each part file starts with `part of <uri>;`, the tool
+can follow `part of` directives transitively up to the library file,
+verifying at each step that the parent file contains a `<partDirective>`
+whose `<configurableUri>` lists a URI resolving to the child, and
+identifying the selected branch at every ancestor conditional `part`
+directive. If *P* belongs to a leaf unconditional subtree *(one containing
+no conditional `part` directive)*, this uniquely determines a complete
+configuration of the library without loading or resolving conditional part
+files for other branches. If *P* belongs to an intermediate unconditional
+subtree that contains a nested conditional `part` directive, static
+analysis of *P* also requires choosing a leaf branch beneath it *(or
+analyzing each leaf branch beneath it)*, because the decoupling
+restrictions apply relative to the unconditional files of the library
+rather than inductively between parent and child conditional parts.
 
 ### AI disclosure
 
@@ -1239,11 +1277,11 @@ constructor, and `Widget()` is a compile-time error.
 > - _n_ is not `==`, `hashCode`, or `noSuchMethod`.
 > - _D_ inherits a declared concrete implementation of _n_ *(not an
 >   implicitly induced `noSuchMethod` forwarder)* in the unconditional
->   files, and _D_<sub>m</sub> is a complete declaration, or it is
->   completed by an augmenting declaration in the same conditional part
->   file or in the file tree under it. _D_<sub>m</sub> has the same member
->   signature as said inherited implementation, and as the combined member
->   signature of the same name in the direct superinterfaces of _D_.
+>   files, and _D_<sub>m</sub> is complete after all augmentations in the
+>   included conditional part files have been applied. _D_<sub>m</sub> has
+>   the same member signature as said inherited implementation, and as the
+>   combined member signature of the same name in the direct
+>   superinterfaces of _D_.
 > - No top-level declaration, import prefix, or imported declaration with
 >   the basename of _n_ is in scope at an unconditional declaration of _D_,
 >   and no unconditional declaration of _D_ has the basename of _n_ as the
@@ -1331,7 +1369,8 @@ reasons:
 > It is a **compile-time error** for an augmenting declaration in a
 > conditional part that augments an unconditional declaration to contain
 > an introductory instance member declaration that is not complete after
-> all augmentations in the conditional part have been applied.
+> all augmentations in the included conditional part files have been
+> applied.
 
 ```dart
 // In 'l.dart'.
@@ -1582,7 +1621,7 @@ constructor declarations.
 
 #### Private
 
-> It is a **compile-time error** for a conditional part _F_ to contain an
+> It is a **compile-time error** for a conditional part to contain an
 > introductory declaration _D_ whose name _n_ is private, unless one of the
 > following conditions hold:
 > - No name whose basename is the basename of _n_ occurs in an
@@ -1592,8 +1631,8 @@ constructor declarations.
 >   in the direct superinterfaces of the enclosing type-introducing
 >   declaration _D_<sub>t</sub>. Moreover, if _D_<sub>t</sub> inherits an
 >   implementation of _n_ then it must have the same signature as _D_, and
->   _D_ must be complete, or it must be completed by an augmentation in the
->   same conditional part file _F_ or in a file in the file tree under _F_.
+>   _D_ must be complete after all augmentations in the included
+>   conditional part files have been applied.
 
 ```dart
 // In 'l.dart'.
@@ -1648,9 +1687,9 @@ requirements are needed for the following reasons:
   `p1.dart` and `int` with `p2.dart`, and `int useX(C c) => c.x;` in
   `main.dart` has a compile-time error with `p1.dart` only.
 
-- _D_ must be complete, or completed in _F_ or a file under _F_, so that
-  an overriding declaration in a conditional part cannot leave the member
-  abstract.
+- _D_ must be complete after all augmentations in the included conditional
+  part files have been applied, so that an overriding declaration in a
+  conditional part cannot leave the member abstract.
 
 #### Disruptive completion
 
