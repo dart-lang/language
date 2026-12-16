@@ -136,10 +136,15 @@ least one of the following conditions is true:
   - `T` is a record type `(T1, ...., Tm, {Tm+1 xm+1, ..., Tk xk})`, and
     `S` occurs in a covariant position in `Tj` for some `j` in `1 .. k`.
   - `T` is `FutureOr<U>` and `S` occurs in a covariant position in `U`.
-  - `T` is `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, [Tn+1 xn+1, ..., Tm xm])` and:
+  - `T` is
+    `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, [Tn+1
+    xn+1, ..., Tm xm])`
+    and:
     - `S` occurs in a covariant position in `U`, or
     - `S` occurs in a contravariant position in `Tj` for some `j` in `1..m`.
-  - `T` is `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, {Tn+1 xn+1, ..., Tm xm})` and:
+  - `T` is
+    `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, {Tn+1 xn+1, ..., Tm xm})`
+    and:
     - `S` occurs in a covariant position in `U`, or
     - `S` occurs in a contravariant position in `Tj` for some `j` in `1..m`.
   - `T` is `U?` and `S` occurs in a covariant position in `U`.
@@ -157,10 +162,14 @@ following conditions is true:
   - `T` is a record type `(T1, ...., Tm, {Tm+1 xm+1, ..., Tk xk})`, and
     `S` occurs in a contravariant position in `Tj` for some `j` in `1 .. k`.
   - `T` is `FutureOr<U>` and `S` occurs in a contravariant position in `U`.
-  - `T` is `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, [Tn+1 xn+1, ..., Tm xm])` and:
+  - `T` is
+    `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, [Tn+1 xn+1, ..., Tm xm])`
+    and:
     - `S` occurs in a contravariant position in `U`, or
     - `S` occurs in a covariant position in `Tj` for some `j` in `1..m`.
-  - `T` is `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, {Tn+1 xn+1, ..., Tm xm})` and:
+  - `T` is
+    `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, {Tn+1 xn+1, ..., Tm xm})`
+    and:
     - `S` occurs in a contravariant position in `U`, or
     - `S` occurs in a covariant position in `Tj` for some `j` in `1..m`.
   - `T` is `U?` and `S` occurs in a contravariant position in `U`.
@@ -176,11 +185,15 @@ following conditions is true:
   - `T` is a record type `(T1, ...., Tm, {Tm+1 xm+1, ..., Tk xk})`, and
     `S` occurs in an invariant position in `Tj` for some `j` in `1 .. k`.
   - `T` is `FutureOr<U>` and `S` occurs in an invariant position in `U`.
-  - `T` is `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, [Tn+1 xn+1, ..., Tm xm])` and:
+  - `T` is
+    `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, [Tn+1 xn+1, ..., Tm xm])`
+    and:
     - `S` occurs in an invariant position in `U`, or
     - `S` occurs in an invariant position in `Tj` for some `j` in `1..m`, or
     - `S` occurs in `Bj` *(at any position)* for some `j` in `1..k`.
-  - `T` is `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, {Tn+1 xn+1, ..., Tm xm})` and:
+  - `T` is
+    `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, {Tn+1 xn+1, ..., Tm xm})`
+    and:
     - `S` occurs in an invariant position in `U`, or
     - `S` occurs in an invariant position in `Tj` for some `j` in `1..m`, or
     - `S` occurs in `Bj` *(at any position)* for some `j` in `1..k`.
