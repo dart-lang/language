@@ -7,6 +7,7 @@ Status: Draft
 
 ## CHANGELOG
 
+- 2026.12.16: Made several smaller corrections.
 - 2026.08.20: Refreshed to current language.
 - 2020.09.22: Initial version uploaded.
 
@@ -37,22 +38,26 @@ the actual type annotation at run time&mdash;say, the type of a parameter
 of a method&mdash;is a subtype of the one which occurs in the static type.
 
 This feature specification introduces explicit variance modifiers for type
-parameters. It includes compile-time restrictions on type declarations and
-on the use of objects whose static type includes these modifiers, ensuring
-that the above-mentioned dynamic type errors cannot occur.
+parameters. It includes compile-time restrictions on type declarations
+ensuring that the above-mentioned dynamic type errors cannot occur for
+members declared with explicitly declared variance (unless they inherit or
+opt into dynamically checked covariance).
 
 The explicitly declared variance can be used with generic declarations
-whose run-time semantics allows for variance, that is, class, mixin class,
-enum, extension type, and mixin declarations.
+that support subtype relationships based on type arguments, that is, class,
+mixin class, enum, extension type, and mixin declarations.
 
 In order to ease the transition where types with explicit variance are
-created and used, this proposal allows for certain subtype relationships
-where dynamic type checks are still needed when using pre-feature types
-(where type parameters are _implicitly_ covariant) to access an object,
-even in the case where the object has a type with explicit variance. For
-example, it is allowed to declare `class MyList<out E> implements List<E>
-{...}`, even though this means that `MyList` has members such as `add` that
-require dynamic checks and may incur a dynamic type error.
+created and used, this proposal allows subtype relationships between
+declarations with explicit variance and pre-feature types (where
+type parameters are implicitly covariant), as well as opting into
+`covariant` parameters. Dynamic type checks are still needed for members
+whose parameters remain covariant-by-class from a pre-feature type or
+covariant-by-declaration, even when accessing an object through a static
+type with explicit variance. For example, it is allowed to declare
+`class MyList<out E> implements List<E> {...}`, even though this means that
+`MyList` has members such as `add` that require dynamic checks and may
+incur a dynamic type error.
 
 
 ## Syntax
@@ -122,8 +127,8 @@ contravariant position.*
 We say that a type `S` occurs in a covariant position in a type `T` if at
 least one of the following conditions is true:
   - `T` is `S`.
-  - `T` is an interface type or an extension type `C<T1, ..., Tk>`, `j` is
-    in `1..k`, and:
+  - `T` is `C<T1, ..., Tk>` where `C` denotes a generic class, mixin class,
+    enum, mixin, extension type, or type alias, `j` is in `1..k`, and:
     - the `j`th type parameter of `C` is covariant
       and `S` occurs in a covariant position in `Tj`, or
     - the `j`th type parameter of `C` is contravariant
@@ -138,12 +143,13 @@ least one of the following conditions is true:
     - `S` occurs in a covariant position in `U`, or
     - `S` occurs in a contravariant position in `Tj` for some `j` in `1..m`.
   - `T` is `U?` and `S` occurs in a covariant position in `U`.
-  - `T` is `X & U` and `S` occurs in a covariant position in `U`.
+  - `T` is `X & U`, and `S` is `X` or `S` occurs in a covariant position
+    in `U`.
 
 `S` occurs in a contravariant position in a type `T` if at least one of the
 following conditions is true:
-  - `T` is an interface type or an extension type `C<T1, ..., Tk>`, `j` is
-    in `1..k`, and:
+  - `T` is `C<T1, ..., Tk>` where `C` denotes a generic class, mixin class,
+    enum, mixin, extension type, or type alias, `j` is in `1..k`, and:
     - the `j`th type parameter of `C` is covariant
       and `S` occurs in a contravariant position in `Tj`, or
     - the `j`th type parameter of `C` is contravariant
@@ -162,18 +168,21 @@ following conditions is true:
 
 `S` occurs in an invariant position in a type `T` if at least one of the
 following conditions is true:
-  - `T` is an interface type or an extension type `C<T1, ..., Tk>` and
-    `S` occurs in an invariant position in `Tj` for some `j` in `1..k`.
+  - `T` is `C<T1, ..., Tk>` where `C` denotes a generic class, mixin class,
+    enum, mixin, extension type, or type alias, `j` is in `1..k`, and:
+    - `S` occurs in an invariant position in `Tj`, or
+    - the `j`th type parameter of `C` is invariant
+      and `S` occurs in `Tj` *(at any position)*.
   - `T` is a record type `(T1, ...., Tm, {Tm+1 xm+1, ..., Tk xk})`, and
     `S` occurs in an invariant position in `Tj` for some `j` in `1 .. k`.
   - `T` is `FutureOr<U>` and `S` occurs in an invariant position in `U`.
   - `T` is `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, [Tn+1 xn+1, ..., Tm xm])` and:
-    - `S` occurs in a invariant position in `U`, or
-    - `S` occurs in a invariant position in `Tj` for some `j` in `1..m`, or
+    - `S` occurs in an invariant position in `U`, or
+    - `S` occurs in an invariant position in `Tj` for some `j` in `1..m`, or
     - `S` occurs in `Bj` *(at any position)* for some `j` in `1..k`.
   - `T` is `U Function<X1 extends B1, ...., Xk extends Bk>(T1 x1, ...., Tn xn, {Tn+1 xn+1, ..., Tm xm})` and:
-    - `S` occurs in a invariant position in `U`, or
-    - `S` occurs in a invariant position in `Tj` for some `j` in `1..m`, or
+    - `S` occurs in an invariant position in `U`, or
+    - `S` occurs in an invariant position in `Tj` for some `j` in `1..m`, or
     - `S` occurs in `Bj` *(at any position)* for some `j` in `1..k`.
   - `T` is `U?` and `S` occurs in an invariant position in `U`.
   - `T` is `X & U` and `S` occurs in an invariant position in `U`.
@@ -210,43 +219,63 @@ _D_, except that it is not an error if it occurs in a covariant position in
 the type annotation of a formal parameter which is covariant by declaration
 *(this is a contravariant position in the member signature as a
 whole)*. *In particular, _X_ can not be the type of a method parameter
-(unless it is covariant). It can never be the bound of a type parameter of
-a generic method.*
+(unless it is covariant by declaration). It can never be the bound of a
+type parameter of a generic method.*
 
 If _X_ has the variance modifier `in`, it is a compile-time error for _X_
 to occur in a non-contravariant position in a member signature in the body
 of _D_, except that it is not an error if it occurs in a contravariant
-position in the type of a formal parameter which is covariant. *For
-instance, _X_ can never be the return type of a method or getter, and it
-can never be the bound of a type parameter of a generic method.*
+position in the type annotation of a formal parameter which is covariant by
+declaration *(this is a covariant position in the member signature as a
+whole)*. *For instance, _X_ can never be the return type of a method or
+getter, and it can never be the bound of a type parameter of a generic
+method.*
 
 *If _X_ has the variance modifier `inout` then there are no variance
 related restrictions on the positions where it can occur in member
 signatures.*
 
-Let _D_ be the declaration of an extension type, and let _X_ be a type
-parameter declared by _D_.
+The definition of when a formal parameter `p` with declared type `T` of an
+instance member declared in _D_ is _covariant-by-class_ is updated as
+follows: `p` is covariant-by-class due to _D_ if, for some type parameter
+_X_ declared by _D_ that has **no variance modifier**, _X_ occurs in a
+covariant or invariant position in `T`. Propagation of covariant-by-class
+from direct superinterfaces remains unchanged.
 
-If _X_ has the variance modifier `out`, it is a compile-time error for _X_
-to occur in a non-covariant position in the representation type. *Note that
-no constraints are applied to the occurrences of type parameters in the
+*In particular, a parameter whose type mentions only type parameters with
+explicit variance modifiers is not covariant-by-class unless that property
+is inherited from a direct superinterface. Such a parameter does not need a
+covariant-by-class dynamic type check, and closurizing the member does not
+widen that parameter's run-time type to `Object?`.*
+
+Let _D_ be the declaration of an extension type, and let _X_ be a type
+parameter declared by _D_. The existing rule that a type parameter of an
+extension type cannot occur in a non-covariant position in the
+representation type is replaced by the following:
+
+If _X_ is covariant *(that is, it has the variance modifier `out` or no
+variance modifier)*, it is a compile-time error for _X_ to occur in a
+non-covariant position in the representation type. *Note that no
+constraints are applied to the occurrences of type parameters in the
 signatures of members of the extension type.*
 
-If _X_ has the variance modifier `in`, it is a compile-time error for _X_
-to occur in a non-contravariant position in the representation type. *Note
-again that members are unconstrained.*
+If _X_ is contravariant *(that is, it has the variance modifier `in`)*, it
+is a compile-time error for _X_ to occur in a non-contravariant position in
+the representation type. *Note again that members are unconstrained.*
 
-*In the case where _X_ has no variance modifier at all, it is already a
-compile-time error for _X_ to occur in a non-covariant position in the
-representation type.*
+*If _X_ is invariant (that is, it has the variance modifier `inout`), then
+there are no variance-related restrictions on the positions where _X_ can
+occur in the representation type or in member signatures.*
 
 Let _D_ be a class, mixin class, enum, mixin, or extension type
 declaration, let _S_ be a direct superinterface of _D_, and let _X_ be a
-type parameter declared by _D_.  It is a compile-time error if _X_ is
-covariant, and _X_ occurs in a non-covariant position in _S_. It is a
-compile-time error if _X_ is contravariant, and _X_ occurs in a
-non-contravariant position in _S_.  In these rules, type inference of _S_
-is assumed to have taken place already.
+type parameter declared by _D_. The existing rule that a type parameter of
+_D_ cannot occur in a non-covariant position in a superinterface is
+replaced by the following: It is a compile-time error if _X_ is covariant,
+and _X_ occurs in a non-covariant position in _S_. It is a compile-time
+error if _X_ is contravariant, and _X_ occurs in a non-contravariant
+position in _S_. In these rules, type inference of _S_ is assumed to have
+taken place already.
 
 *An invariant type parameter can occur in any position in a superinterface.
 These constraints on allowed locations for type parameters ensure that if
@@ -354,10 +383,19 @@ enclosing class use statically checked variance.*
 
 ## Dynamic Semantics
 
-This feature causes the dynamic semantics to change in only one way:
-The subtype relationship specified in the section on the static analysis
-is different from the subtype relationship without this feature, and the
-updated rules are used during run-time type tests and type checks.
+This feature affects the dynamic semantics in two ways:
+
+- **Run-time subtyping**: The subtype relationship specified in the section
+  on static analysis is used during run-time type tests and type checks for
+  interface types *(note that extension types are erased to their
+  representation types at run time, so their explicit variance modifiers
+  affect static analysis only)*.
+- **Covariant-by-class parameters**: Because the definition of
+  `covariant-by-class` is updated to exclude type parameters with explicit
+  variance modifiers, formal parameters that are no longer
+  covariant-by-class *(and are not covariant-by-declaration)* do not
+  perform covariant dynamic argument checks, and closurizing the enclosing
+  member uses the parameter's instantiated type rather than `Object?`.
 
 
 ### Dynamic Type Checks by Example
@@ -432,9 +470,9 @@ as is from `Co2`.
 
 `Lcontra2` is again an error, no matter what's in the body.
 
-`Lin2` is an error according to a pre-feature rule because it has an
-occurrence of the type parameter `X` in a superinterface in a position
-which is not covariant.
+`Lin2` is an error because it has an occurrence of the covariant type
+parameter `X` in a superinterface in a position which is not covariant
+(namely, an invariant position).
 
 *This error is justified: it is not safe to assign an expression of type
 `Lin2<num>` to a variable of type `In2<num>`. This is because the assigned
@@ -502,8 +540,11 @@ available, but it is simply not using them.*
 ### With-feature Libraries Seen From a Pre-feature Library
 
 When a pre-feature library _L_ imports a with-feature library _L2_, the
-subtype relationships will take declaration-site variance into account.
+subtype relationships, variance position rules (including superinterface,
+extension type representation type, and type alias variance rules), and
+`covariant-by-class` rules will take the declared variance of declarations
+imported from _L2_ into account.
 
-*In other words, a library that uses an older version of the language can
-use declaration-site variance when dealing with imported types, it just
-cannot declare a type with declaration-site variance itself.*
+*In other words, a library that uses an older version of the language
+respects declaration-site variance when dealing with imported types, it
+just cannot declare a type parameter with a variance modifier itself.*
