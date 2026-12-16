@@ -135,7 +135,7 @@ those to use pattern-matching.)
 ### Design choices
 
 I'll note for the busy reader that this spec is not very creative and not many
-choices were necessary. This spec leans hevily on the existing Paterns spec,
+choices were necessary. This spec leans heavily on the existing Patterns spec,
 the Unified Collections spec, and the working While-case Statement spec. The
 only non-obvious choices (in my opinion) concern do-while, and are found in the
 "Alternatives considered" section.
@@ -311,8 +311,7 @@ For a **while-case element** `while (e case p when g) elem`, scoping mirrors
    * It is a **compile-time error** for `g` to contain an assignment to any
      variable declared in `p` (including inside function literals nested within
      `g`).
-4. The body `elem` is resolved in a new local scope whose enclosing scope is the
-   case scope.
+4. The body `elem` is resolved in the case scope.
    * Variables declared in `p` without `final` are mutable and may be assigned
      inside `elem` (for example, via assignment expressions such as `x = ...` or
      `++x`).
@@ -455,8 +454,8 @@ We extend the "To evaluate a collection `element`" procedure from
                when the static type of `g` is `dynamic`.*
             2. If `b` is `false`, exit the loop.
          2. Evaluate `elem` using the collection element evaluation procedure in
-            a fresh local scope enclosed by this iteration's case scope
-            (appending any yielded values or entries to *result*).
+            this iteration's case scope (appending any yielded values or entries
+            to *result*).
          3. Continue the loop.
 
 If evaluating `c`, `e`, `p`, `g`, or `elem` throws an exception (or completes
