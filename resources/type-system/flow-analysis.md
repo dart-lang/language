@@ -9,6 +9,13 @@ https://docs.google.com/document/d/11Xs0b4bzH6DwDlcJMUcbx4BpvEKGz8MVuJWEfo_mirE/
 
 ## CHANGELOG
 
+2026.12.04
+  - Use named-field construction, field access, and `.with(...)` functional
+    update notation for `PromotionModel` and `FlowModel`, and named parameters
+    for `conservativeJoin`.
+  - Use set notation consistently for `tested` and for the variable sets passed
+    to `conservativeJoin`, and standardize references to `FlowModel.reachable`.
+
 2026.10.28
   - Specify local variable declarations without initializers, and blocks.
   - Clarify that `promotionInfo` may retain entries for variables that have gone
@@ -167,6 +174,22 @@ that assignment).
   - Informally, we also use `t ++ [a]` to describe a stack `s` such that
     `top(s)` is `a` and `pop(s)` is `t`.
 
+- Sets
+  - We use the notation `{a, b}` to denote a set containing elements `a` and
+    `b`, and `{}` to denote the empty set.
+  - We use the notation `s₁ ∪ s₂`, `s₁ ∩ s₂`, and `s₁ ∖ s₂` to denote set
+    union, intersection, and difference, respectively.
+
+- Structures
+  - For a named structure `S` with fields `f₁, ..., fₙ`, we use the notation
+    `S(f₁: v₁, ..., fₙ: vₙ)` to construct an instance whose field `fᵢ` has
+    value `vᵢ`.
+  - We use the notation `x.f` to access the value of field `f` of a structure
+    `x`.
+  - We use the notation `x.with(f₁: v₁, ..., fₖ: vₖ)` to denote a copy of
+    structure `x` in which each listed field `fᵢ` is replaced with `vᵢ` and all
+    other fields keep their values from `x`.
+
 ### Strict subtyping
 
 A type `T` is said to be a _strict subtype_ of `U` (denoted `T <<: U`), iff `T
@@ -219,10 +242,9 @@ motivated this definition._
 
 ### Models
 
-A *promotion model*, denoted `PromotionModel(declaredType, promotionChain,
-tested, assigned, unassigned, writeCaptured)`, represents what is statically
-known to the flow analysis about the state of a variable at a given point in the
-source code.
+A *promotion model* is a structure `PromotionModel` representing what is
+statically known to the flow analysis about the state of a variable at a given
+point in the source code, with the following fields:
 
 - `declaredType` is the type assigned to the variable at its declaration site
   (either explicitly or by type inference).
@@ -254,11 +276,11 @@ source code.
   variable initializer is not per se considered to write to the late variable
   itself.
 
-A *flow model*, denoted `FlowModel(reachable, promotionInfo)`, represents what
-is statically known to flow analysis about the state of the program at a given
-point in the source code.
+A *flow model* is a structure `FlowModel` representing what is statically known
+to flow analysis about the state of the program at a given point in the source
+code, with the following fields:
 
-  - `reachable` is a stack of boolean values modeling the reachability of the
+- `reachable` is a stack of boolean values modeling the reachability of the
   given point in the source code.  The `i`th element of the stack (counting from
   the top of the stack) encodes whether the `i-1`th enclosing control flow split
   is reachable from the `ith` enclosing control flow split (or when `i` is 0,
@@ -274,7 +296,7 @@ point in the source code.
   elements of the `reachable` stack, since each element of the stack models the
   reachability of one control flow split from its enclosing control flow split.
 
-  - `promotionInfo` is a mapping from variables to their associated *promotion
+- `promotionInfo` is a mapping from variables to their associated *promotion
   model*s. It has an entry for every variable in scope at the given point. _It
   may also have entries for variables that have gone out of scope (see
   **Block**, below), but nothing can refer to those variables, so they don't
@@ -367,54 +389,49 @@ following sets are defined for closures and flow analysis roots:
 We also make use of the following auxiliary functions:
 
 - `joinPM(PM1, PM2)`, where `PM1` and `PM2` are promotion models, represents the
-  union of two promotion models, defined as follows:
-  - If `PM1 = PromotionModel(d1, p1, s1, a1, u1, c1)` and
-  - If `PM2 = PromotionModel(d2, p2, s2, a2, u2, c2)` then
-  - `PM3 = PromotionModel(d3, p3, s3, a3, u3, c3)` where
-   - `d3 = d1 = d2`
-     - Note that all models must agree on the declared type of a variable
-   - `p3 = join(p1, p2)`
-   - `s3 = s1 U s2`
-     - The set of test sites is the union of the test sites on either path
-   - `a3 = a1 && a2`
-     - A variable is definitely assigned in the join of two models iff it is
-       definitely assigned in both.
-   - `u3 = u1 && u2`
-     - A variable is definitely unassigned in the join of two models iff it is
-       definitely unassigned in both.
-   - `c3 = c1 || c2`
-     - A variable is captured in the join of two models iff it is captured in
-       either.
+  union of two promotion models. It is defined as `PromotionModel(declaredType:
+  d, promotionChain: p, tested: s, assigned: a, unassigned: u, writeCaptured:
+  c)` where:
+  - `d = PM1.declaredType = PM2.declaredType`
+    - Note that all models must agree on the declared type of a variable.
+  - `p = join(PM1.promotionChain, PM2.promotionChain)`
+  - `s = PM1.tested ∪ PM2.tested`
+    - The set of tested types is the union of the tested types on either path.
+  - `a = PM1.assigned && PM2.assigned`
+    - A variable is definitely assigned in the join of two models iff it is
+      definitely assigned in both.
+  - `u = PM1.unassigned && PM2.unassigned`
+    - A variable is definitely unassigned in the join of two models iff it is
+      definitely unassigned in both.
+  - `c = PM1.writeCaptured || PM2.writeCaptured`
+    - A variable is write captured in the join of two models iff it is write
+      captured in either.
 
-- `split(M)`, where `M = FlowModel(r, PM)` is a flow model which models program
-  nodes inside of a control flow split, and is defined as `FlowModel(r2, PM)`
-  where `r2` is `r` with `true` pushed as the top element of the stack.
+- `split(M)`, where `M` is a flow model, produces a flow model for program nodes
+  inside of a control flow split. It is defined as `M.with(reachable:
+  push(M.reachable, true))`.
 
-- `unsplit(M)`, where `M = FlowModel(r, PM)` is defined as `M1 = FlowModel(r1,
-  PM)` where `r` is of the form `s ++ [n1, n0]` and `r1 = s ++ [n0 && n1]`. The
-  model `M1` is a flow model which collapses the top two elements of the
-  reachability model from `M` into a single boolean which conservatively
-  summarizes the reachability information present in `M`.
+- `unsplit(M)`, where `M` is a flow model whose `M.reachable` is of the form `s
+  ++ [n1, n0]`, is defined as `M.with(reachable: s ++ [n0 && n1])`. This
+  collapses the top two elements of `M.reachable` into a single boolean which
+  conservatively summarizes the reachability information present in `M`.
 
 - `unsplitTo(r0, M)` is defined recursively as follows:
-  - Let `M = FlowModel(r, PI)`.
-  - If `r0` and `r` have the same length, then `unsplitTo(r, M) = M`.
-  - Otherwise, `unsplitTo(r, M) = unsplitTo(r, unsplit(M))`.
-  - _In other words, the effect of `unsplitTo(r, M)` is to perform `unsplit()`
-    on `M` exactly the number of times necessary to cause the length of its
-    `reachability` stack to match that of `r`._
+  - If `r0` and `M.reachable` have the same length, then `unsplitTo(r0, M) = M`.
+  - Otherwise, `unsplitTo(r0, M) = unsplitTo(r0, unsplit(M))`.
+  - _In other words, the effect of `unsplitTo(r0, M)` is to perform `unsplit()`
+    on `M` exactly the number of times necessary to cause the length of
+    `M.reachable` to match that of `r0`._
 
 - `join(M1, M2)`, where `M1` and `M2` are flow models, represents the union of
-  two flow models and is defined as follows:
-
-  - We define `join(M1, M2)` to be `M3 = FlowModel(r3, PI3)` where:
-    - `M1 = FlowModel(r1, PI1)`
-    - `M2 = FlowModel(r2, PI2)`
-    - `pop(r1) = pop(r2) = r0` for some `r0`
-    - `r3` is `push(r0, top(r1) || top(r2))`
-    - `PI3` is the map which maps each variable `v` in the domain of `PI1` and
-      `PI2` to `joinPM(PI1(v), PI2(v))`.  Note that any variable which is in
-      domain of only one of the two is dropped, since it is no longer in scope.
+  two flow models. It is defined as `FlowModel(reachable: r, promotionInfo: PI)`
+  where:
+  - `pop(M1.reachable) = pop(M2.reachable) = r0` for some `r0`
+  - `r = push(r0, top(M1.reachable) || top(M2.reachable))`
+  - `PI` is the map which maps each variable `v` in the domain of both
+    `M1.promotionInfo` and `M2.promotionInfo` to `joinPM(M1.promotionInfo(v),
+    M2.promotionInfo(v))`. Note that any variable which is in the domain of only
+    one of the two is dropped, since it is no longer in scope.
 
   _We expect the `join` and `joinPM` combinators to be commutative and
   associative, but we don't rely on this for the soundness of the algorithm._
@@ -455,102 +472,99 @@ We also make use of the following auxiliary functions:
   the program after a `try/finally` statement, where `afterTry` is the state
   after the `try` block, `beforeFinally` is the state before the `finally`
   block, and `afterFinally` is the state after the `finally` block. It is
-  defined as `FlowModel(r4, PI4)`, where:
-  - Let `afterTry = FlowModel(r1, PI1)`, `beforeFinally = FlowModel(r2, PI2)`,
-    and `afterFinally = FlowModel(r3, PI3)`.
-  - Let `r4` be defined as follows:
-    - If `top(r3)` is `true`, then let `r4 = r1`. _If the `finally` block does
-      not unconditionally exit, then the reachability behavior of the
-      `try/finally` statement as a whole is the same as that of the `try`
-      block._
-    - Otherwise, let `r4 = unreachable(r1)`. _If the `finally` block
-      unconditionally exits, then the `try/finally` statement as a whole
-      unconditionally exits._
-  - Let `PI4` be the map which maps each variable `v` in the domain of either
-    `PI1` or `PI3` as follows:
-    - If `v` is in the domain of `PI1` but not `PI3`, then `PI4(v) = PI1(v)`.
-    - If `v` is in the domain of `PI3` but not `PI1`, then `PI4(v) = PI3(v)`.
-    - If `v` is in the domain of both `PI1` and `PI3`, then `PI4(v) =
-      attachFinallyPM(PI1(v), PI2(v), PI3(v))`. _Note that if `v` is in the
-      domain of both `PI1` and `PI3`, it must have been declared before the
+  defined as `FlowModel(reachable: r, promotionInfo: PI)`, where:
+  - Let `r` be defined as follows:
+    - If `top(afterFinally.reachable)` is `true`, then let `r =
+      afterTry.reachable`. _If the `finally` block does not unconditionally
+      exit, then the reachability behavior of the `try/finally` statement as a
+      whole is the same as that of the `try` block._
+    - Otherwise, let `r = push(pop(afterTry.reachable), false)`. _If the
+      `finally` block unconditionally exits, then the `try/finally` statement as
+      a whole unconditionally exits._
+  - Let `PI` be the map which maps each variable `v` in the domain of either
+    `afterTry.promotionInfo` or `afterFinally.promotionInfo` as follows:
+    - If `v` is in the domain of `afterTry.promotionInfo` but not
+      `afterFinally.promotionInfo`, then `PI(v) = afterTry.promotionInfo(v)`.
+    - If `v` is in the domain of `afterFinally.promotionInfo` but not
+      `afterTry.promotionInfo`, then `PI(v) = afterFinally.promotionInfo(v)`.
+    - If `v` is in the domain of both `afterTry.promotionInfo` and
+      `afterFinally.promotionInfo`, then `PI(v) =
+      attachFinallyPM(afterTry.promotionInfo(v),
+      beforeFinally.promotionInfo(v), afterFinally.promotionInfo(v))`. _Note
+      that if `v` is in the domain of both `afterTry.promotionInfo` and
+      `afterFinally.promotionInfo`, it must have been declared before the
       `try/finally` statement, therefore it must also be in the domain of
-      `PI2`._
+      `beforeFinally.promotionInfo`._
 
 - `attachFinallyPM(afterTry, beforeFinally, afterFinally)`, where `afterTry`,
   `beforeFinally`, and `afterFinally` are promotion models, represents the state
   of a promotion model after a `try/finally` statement, where `afterTry` is the
   state after the `try` block, `beforeFinally` is the state before the `finally`
   block, and `afterFinally` is the state after the `finally` block. It is
-  defined as `PromotionModel(d4, p4, s4, a4, u4, c4)`, where:
-  - Let `afterTry = PromotionModel(d1, p1, s1, a1, u1, c1)`.
-  - Let `beforeFinally = PromotionModel(d2, p2, s2, a2, u2, c2)`.
-  - Let `afterFinally = PromotionModel(d3, p3, s3, a3, u3, c3)`.
-  - Let `d4 = d3`. _A variable's declared type cannot change. Therefore, `d1 =
-    d2 = d3`, so it is safe to simply pick `d3`._
-  - Let `p4` be determined as follows:
+  defined as `PromotionModel(declaredType: d, promotionChain: p, tested: s,
+  assigned: a, unassigned: u, writeCaptured: c)`, where:
+  - Let `d = afterFinally.declaredType`. _A variable's declared type cannot
+    change. Therefore, `afterTry.declaredType = beforeFinally.declaredType =
+    afterFinally.declaredType`, so it is safe to simply pick
+    `afterFinally.declaredType`._
+  - Let `p` be determined as follows:
     - If the variable's value might have been changed by the `finally` block
-      (_TODO(paulberry): specify precisely how this is determined_), then `p4 =
-      p3`. _Promotions from the `try` block aren't necessarily valid, so only
-      promotions from the `finally` block are kept._
-    - Otherwise, `p4 = rebasePromotedTypes(p1, p3)`.
-  - Let `t4 = t3`. _The `finally` block inherited all tests from the `try`
-    block, so `t3` contains all relevant tested types._
-  - Let `a4 = a1 || a3`. _The variable is definitely assigned if it was
-    definitely assigned in either the `try` or the `finally` block._
-  - Let `u4 = u3`. _The `finally` block inherited the "unassigned" state from
-    the `try` block, so `u3` already accounts for assignments in both the `try`
-    and `finally` blocks._
-  - Let `c4 = c3`. _The `finally` block inherited the "writeCaptured" state from
-    the `try` block, so `c3` is already accounts for write captures in both the
-    `try` and `finally` blocks._
+      (_TODO(paulberry): specify precisely how this is determined_), then `p =
+      afterFinally.promotionChain`. _Promotions from the `try` block aren't
+      necessarily valid, so only promotions from the `finally` block are kept._
+    - Otherwise, `p = rebasePromotedTypes(afterTry.promotionChain,
+      afterFinally.promotionChain)`.
+  - Let `s = afterFinally.tested`. _The `finally` block inherited all tests from
+    the `try` block, so `afterFinally.tested` contains all relevant tested
+    types._
+  - Let `a = afterTry.assigned || afterFinally.assigned`. _The variable is
+    definitely assigned if it was definitely assigned in either the `try` or the
+    `finally` block._
+  - Let `u = afterFinally.unassigned`. _The `finally` block inherited the
+    `unassigned` state from the `try` block, so `afterFinally.unassigned`
+    already accounts for assignments in both the `try` and `finally` blocks._
+  - Let `c = afterFinally.writeCaptured`. _The `finally` block inherited the
+    `writeCaptured` state from the `try` block, so `afterFinally.writeCaptured`
+    already accounts for write captures in both the `try` and `finally` blocks._
 
 - `unreachable(M)` represents the model corresponding to a program location
-  which is unreachable, but is otherwise modeled by flow model `M = FlowModel(r,
-  PI)`, and is defined as `FlowModel(push(pop(r), false), PI)`
+  which is unreachable, but is otherwise modeled by flow model `M`. It is
+  defined as `M.with(reachable: push(pop(M.reachable), false))`.
 
-- `conservativeJoin(M, written, captured)` represents a conservative
-  approximation of the flow model that could result from joining `M` with a
-  model in which variables in `written` might have been written to and variables
-  in `captured` might have been write-captured.  It is defined as
-  `FlowModel(r, PI1)` where `M` is `FlowModel(r, PI0)` and `PI1` is the map
-  such that:
-    - `PI0` maps `v` to `PM0 = PromotionModel(d0, p0, s0, a0, u0, c0)`
-    - If `captured` contains `v` then `PI1` maps `v` to
-      `PromotionModel(d0, [], s0, a0, false, true)`
-    - Otherwise if `written` contains `v` then `PI1` maps `v` to
-      `PromotionModel(d0, [], s0, a0, false, c0)`
-    - Otherwise `PI1` maps `v` to `PM0`
+- `conservativeJoin(M, written: written, writeCaptured: writeCaptured)`
+  represents a conservative approximation of the flow model that could result
+  from joining `M` with a model in which variables in `written` might have been
+  written to and variables in `writeCaptured` might have been write-captured.
+  It is defined as `M.with(promotionInfo: PI)` where `PI` is the map such that,
+  for each variable `v` in the domain of `M.promotionInfo`:
+  - Let `PM0 = M.promotionInfo(v)`.
+  - If `writeCaptured` contains `v`, then `PI(v) = PM0.with(promotionChain: [],
+    unassigned: false, writeCaptured: true)`.
+  - Otherwise, if `written` contains `v`, then `PI(v) = PM0.with(promotionChain:
+    [], unassigned: false)`.
+  - Otherwise, `PI(v) = PM0`.
 
 - `inheritTestedPM(PM1, PM2)`, where `PM1` and `PM2` are promotion models,
   represents a modification of `PM1` to include any additional types of interest
-  from `PM2`.  It is defined as follows:
-
-  - We define `inheritTestedPM(PM1, PM2)` to be `PM3 = PromotionModel(d1, p1,
-    s3, a1, u1, c1)` where:
-    - `PM1 = PromotionModel(d1, p1, s1, a1, u1, c1)`
-    - `PM2 = PromotionModel(d2, p2, s2, a2, u2, c2)`
-    - `s3 = s1 U s2`
-      - The set of test sites is the union of the test sites on either path
+  from `PM2`. It is defined as `PM1.with(tested: PM1.tested ∪ PM2.tested)`.
 
 - `inheritTested(M1, M2)`, where `M1` and `M2` are flow models, represents a
-  modification of `M1` to include any additional types of interest from `M2`.
-  It is defined as follows:
-
-  - We define `inheritTested(M1, M2)` to be `M3 = FlowModel(r1, PI3)` where:
-    - `M1 = FlowModel(r1, PI1)`
-    - `M2 = FlowModel(r2, PI2)`
-    - `PI3` is the map which maps each variable `v` in the domain of both `PI1`
-      and `PI2` to `inheritTestedPM(PI1(v), PI2(v))`, and maps each variable in
-      the domain of `PI1` but not `PI2` to `PI1(v)`.
+  modification of `M1` to include any additional types of interest from `M2`. It
+  is defined as `M1.with(promotionInfo: PI)` where `PI` is the map which maps
+  each variable `v` in the domain of both `M1.promotionInfo` and
+  `M2.promotionInfo` to `inheritTestedPM(M1.promotionInfo(v),
+  M2.promotionInfo(v))`, and maps each variable in the domain of
+  `M1.promotionInfo` but not `M2.promotionInfo` to `M1.promotionInfo(v)`.
 
 
 ### Promotion
 
 Promotion policy is defined by the following operations on flow models.
 
-We say that the **current type** of a variable `x` in promotion model `PM` is `S` where:
-  - `PM = PromotionModel(declared, promotionChain, tested, assigned, unassigned, captured)`
-  - `promotionChain = l ++ [S]` or (`promotionChain = []` and `declared = S`)
+We say that the **current type** of a variable `x` in promotion model `PM` is
+`S` where:
+  - `PM.promotionChain = l ++ [S]`, or (`PM.promotionChain = []` and
+    `PM.declaredType = S`).
 
 Policy:
   - We say that at type `T` is a type of interest for a variable `x` in a set of
@@ -559,8 +573,7 @@ Policy:
 
   - We say that a variable `x` is promotable via type test with type `T` given
     promotion model `PM` if
-    - `PM = PromotionModel(declared, promotionChain, tested, assigned, unassigned, captured)`
-    - and `captured` is false
+    - `PM.writeCaptured` is `false`
     - and `S` is the current type of `x` in `PM`
     - and not `S <: T`
     - and `T <: S` or (`S` is `X extends R` and `T <: R`) or (`S` is `X & R` and
@@ -592,7 +605,7 @@ Definitions:
   - Otherwise _(when `written` is not `provisionalType`)_, let `p1` be a set
     containing the following types:
     - **NonNull**(`declared`), if it is not the same as `declared`.
-    - For each type `T` in the `tested` list:
+    - For each type `T` in the `tested` set:
       - `T`
       - **NonNull**(`T`)
 
@@ -623,26 +636,25 @@ Definitions:
       is done._
 
 - `assign(x, E, M)` where `x` is a local variable, `E` is an expression of
-  inferred type `T` (which must be a subtype of `x`'s declared type), and `M =
-  FlowModel(r, PI)` is the flow model for `E` is defined to be `FlowModel(r,
-  PI[x -> PM])` where:
-  - `PI(x) = PromotionModel(declared, promoted, tested, assigned, unassigned,
-    captured)`
-  - If `captured` is true then:
-    - `PM = PromotionModel(declared, promotionChain, tested, true, false, captured)`.
+  inferred type `T` (which must be a subtype of `x`'s declared type), and `M` is
+  the flow model for `E`, is defined to be `M.with(promotionInfo:
+  M.promotionInfo[x -> PM])` where:
+  - Let `PM0 = M.promotionInfo(x)`.
+  - If `PM0.writeCaptured` is `true`, then:
+    - `PM = PM0.with(assigned: true, unassigned: false)`.
   - Otherwise:
     - Let `written = T`.
-    - Let `promotionChain' = demote(promotionChain, written)`.
-    - Let `promotionChain'' = toi_promote(declared, promotionChain', tested,
-      written)`.
+    - Let `promotionChain' = demote(PM0.promotionChain, written)`.
+    - Let `promotionChain'' = toi_promote(PM0.declaredType, promotionChain',
+      PM0.tested, written)`.
       - _The preconditions for `toi_promote` are satisfied because:_
-        - _`demote` deletes any elements from `promotionChain` that do not
+        - _`demote` deletes any elements from `PM0.promotionChain` that do not
           satisfy `written <: T`, therefore every element of `promotionChain'`
           satisfies `written <: T`._
         - _`written = T` and `T` is a subtype of `x`'s declared type, therefore
-          `written <: declared`._
-    - Then `PM = PromotionModel(declared, promotionChain'', tested, true, false,
-      captured)`.
+          `written <: PM0.declaredType`._
+    - Then `PM = PM0.with(promotionChain: promotionChain'', assigned: true,
+      unassigned: false)`.
 
 - `stripParens(E1)`, where `E1` is an expression, is the result of stripping
   outer parentheses from the expression `E1`.  It is defined to be the
@@ -656,12 +668,11 @@ Definitions:
   `Null <: T`; otherwise false.
 
 - `promote(E, T, M)` where `E` is an expression, `T` is a type which it may be
-  promoted to, and `M = FlowModel(r, PI)` is the flow model in which to promote,
-  is defined to be `M3`, where:
+  promoted to, and `M` is the flow model in which to promote, is defined to be
+  `M3`, where:
   - If `stripParens(E)` is not a promotion target, then `M3` = `M`
   - If `stripParens(E)` is a promotion target `x`, then
-    - Let `PM = PromotionModel(declared, promoted, tested, assigned, unassigned,
-      captured)` be the promotion model for `x` in `PI`
+    - Let `PM = M.promotionInfo(x)`
     - If `x` is not promotable via type test to `T` given `PM`, then `M3` = `M`
     - Else
       - Let `S` be the current type of `x` in `PM`
@@ -669,9 +680,9 @@ Definitions:
       - Else if `S` is `X extends R` then let `T1` = `X & T`
       - Else If `S` is `X & R` then let `T1` = `X & T`
       - Else `x` is not promotable (shouldn't happen since we checked above)
-      - Let `PM2 = PromotionModel(declared, promoted ++ [T1], tested ++ [T],
-        assigned, unassigned, captured)`
-      - Let `M2 = FlowModel(r, PI[x -> PM2])`
+      - Let `PM2 = PM.with(promotionChain: PM.promotionChain ++ [T1], tested:
+        PM.tested ∪ {T})`
+      - Let `M2 = M.with(promotionInfo: M.promotionInfo[x -> PM2])`
       - If `T1 <: Never` then `M3` = `unreachable(M2)`, otherwise `M3` = `M2`
 - `promoteToNonNull(E, M)` where `E` is an expression and `M` is a flow model is
   defined to be `promote(E, T, M)` where `T0` is the type of `E`, and `T` is
@@ -883,9 +894,11 @@ TODO: Add missing expressions, handle cascades and left-hand sides accurately
 - **Local variable declaration**: If `N` is a declaration of a single local
   variable `x` with declared type `T` and no initializer expression (for
   example, `T x;`, `final T x;`, or `var x;`, in which case `T` is `dynamic`),
-  and `before(N) = FlowModel(r, PI)`, then:
-  - Let `after(N) = FlowModel(r, PI[x -> PromotionModel(T, [], [], false, true,
-    false)])`.
+  then:
+  - Let `PM = PromotionModel(declaredType: T, promotionChain: [], tested: {},
+    assigned: false, unassigned: true, writeCaptured: false)`.
+  - Let `after(N) = before(N).with(promotionInfo: before(N).promotionInfo[x ->
+    PM])`.
 
   _The new variable starts out unpromoted, with no types of interest,
   definitely unassigned, and not write captured. If an enclosing scope declares
@@ -936,10 +949,10 @@ TODO: Add missing expressions, handle cascades and left-hand sides accurately
 
 - **while statement**: If `N` is a while statement of the form `while
   (E) S` then:
-  - Let `before(E) = conservativeJoin(split(before(N)), assignedIn(N),
-    writeCapturedIn(N))`.
+  - Let `before(E) = conservativeJoin(split(before(N)), written: assignedIn(N),
+    writeCaptured: writeCapturedIn(N))`.
   - Let `before(S) = true(E)`.
-  - Let `r` be the `reachability` stack of `before(E)`.
+  - Let `r = before(E).reachable`.
   - Let `breakModels` be a list whose first element is `false(E)`, and whose
     remaining elements are `unsplitTo(r, before(B))` for each `break` statement
     `B` that targets `N`.
@@ -948,15 +961,15 @@ TODO: Add missing expressions, handle cascades and left-hand sides accurately
 - **for statement**: If `N` is a for statement of the form `for (D; [C]; U) S`,
   then:
   - Let `before(D) = before(N)`.
-  - Let `M0 = conservativeJoin(split(after(D)), assignedIn(N'),
-    writeCapturedIn(N'))`, where `N'` represents the portion of the for
-    statement that excludes `D`.
+  - Let `M0 = conservativeJoin(split(after(D)), written: assignedIn(N'),
+    writeCaptured: writeCapturedIn(N'))`, where `N'` represents the portion of
+    the for statement that excludes `D`.
   - Let `before(S)` be defined as follows:
     - If the condition `C` is present, then:
       - Let `before(C) = M0`.
       - Let `before(S) = true(C)`.
     - Otherwise, let `before(S) = M0`.
-  - Let `r` be the `reachability` stack of `before(S)`.
+  - Let `r = before(S).reachable`.
   - Let `continueModels` be a list whose first element is `after(S)`, and whose
     remaining elements are `unsplitTo(r, before(C))` for each `continue`
     statement `C` that targets `N`.
@@ -971,9 +984,9 @@ TODO: Add missing expressions, handle cascades and left-hand sides accurately
 
 - **do while statement**: If `N` is a do while statement of the form `do S while
   (E)` then:
-  - Let `before(S) = conservativeJoin(split(before(N)), assignedIn(N),
-    writeCapturedIn(N))`.
-  - Let `r` be the `reachability` stack of `before(S)`.
+  - Let `before(S) = conservativeJoin(split(before(N)), written: assignedIn(N),
+    writeCaptured: writeCapturedIn(N))`.
+  - Let `r = before(S).reachable`.
   - Let `continueModels` be a list whose first element is `after(S)`, and whose
     remaining elements are `unsplitTo(r, before(C))` for each `continue`
     statement `C` that targets `N`.
@@ -986,8 +999,8 @@ TODO: Add missing expressions, handle cascades and left-hand sides accurately
 - **for each statement**: If `N` is a for statement of the form `for (T X in E)
   S`, `for (var X in E) S`, or `for (X in E) S`, then:
   - Let `before(E) = before(N)`
-  - Let `M0 = conservativeJoin(split(after(E)), assignedIn(N),
-    writeCapturedIn(N))`.
+  - Let `M0 = conservativeJoin(split(after(E)), written: assignedIn(N),
+    writeCaptured: writeCapturedIn(N))`.
   - Let `before(S)` be defined as follows:
     - If `N` has the form `for (X in E) S`, where `X` is a local variable, then
       let `before(S) = assign(X, E', M0)`, where `E'` is the result of
@@ -1015,7 +1028,7 @@ TODO: Add missing expressions, handle cascades and left-hand sides accurately
     because a future update is planned that will add support for patterns; in
     this update, `unmatched` will model the program's state in the event that
     the value of `E` has failed to match all of the alternatives seen so far._
-  - Let `r` be the `reachability` stack of `unmatched`.
+  - Let `r = unmatched.reachable`.
   - Collect the `alternatives` into groups, where each alternative is in the
     same group as the following one iff its statement list is empty. _This
     grouping has the property that if any alternative matches, the set of
@@ -1025,7 +1038,8 @@ TODO: Add missing expressions, handle cascades and left-hand sides accurately
     - Let `S` be the set of statements in the last alternative of `G`.
     - Let `before(S)` be defined as follows:
       - If any of the alternatives in `G` contains a label, then `before(S) =
-        split(conservativeJoin(unmatched, assignedIn(N), writeCapturedIn(N)))`.
+        split(conservativeJoin(unmatched, written: assignedIn(N),
+        writeCaptured: writeCapturedIn(N)))`.
       - Otherwise, let `before(S) = split(unmatched)`.
   - Let `breakModels` be a list consisting of:
     - For each group `G` in `body`:
@@ -1046,15 +1060,15 @@ TODO: Add missing expressions, handle cascades and left-hand sides accurately
 - **try catch**: If `N` is a try statement of the form `try B catches` then:
   - Let `before(B) = split(before(N))`.
   - For each catch block `on Ti Si` in `catches`:
-    - Let `before(Si) = conservativeJoin(before(N), assignedIn(B),
-      writeCapturedIn(B))`.
+    - Let `before(Si) = conservativeJoin(before(N), written: assignedIn(B),
+      writeCaptured: writeCapturedIn(B))`.
   - Let `after(N) = unsplit(join(after(B), after(S0), ..., after(Sk)))`.
 
 - **try finally**: If `N` is a try statement of the form `try B1 finally B2`
   then:
   - Let `before(B1) = before(N)`
-  - Let `before(B2) = join(after(B1), conservativeJoin(before(N),
-    assignedIn(B1), writeCapturedIn(B1)))`.
+  - Let `before(B2) = join(after(B1), conservativeJoin(before(N), written:
+    assignedIn(B1), writeCaptured: writeCapturedIn(B1)))`.
   - Let `after(N) = attachFinally(after(B1), before(B2), after(B2))`.
     - _Note: as an optimization, the computation of `attachFinally` may be
       skipped in two circumstances:_
@@ -1093,12 +1107,12 @@ function literals, in an order determined by [horizontal inference][].
   declaration, let `C` be `N`, and let `B` be the body of `C` (either a block
   body or an `=>` body). If `N` is a declaration of a `late` local variable
   with an initializer expression `E`, let `C` and `B` both be `E`. Then:
-  - Let `M = conservativeJoin(before(N), [], assignedIn(C))`. _Once `C` has
-    been created, it might be invoked at any time, and so any variable that
-    `C` assigns to might change at any time. Therefore, those variables are
-    write captured from this point on._
-  - Let `before(B) = conservativeJoin(M, assignedAnywhere,
-    writeCapturedAnywhere)`.
+  - Let `M = conservativeJoin(before(N), written: {}, writeCaptured:
+    assignedIn(C))`. _Once `C` has been created, it might be invoked at any
+    time, and so any variable that `C` assigns to might change at any time.
+    Therefore, those variables are write captured from this point on._
+  - Let `before(B) = conservativeJoin(M, written: assignedAnywhere,
+    writeCaptured: writeCapturedAnywhere)`.
     _Inside `C`, any variable that is assigned anywhere has its promotions
     discarded, because the assignment might have happened before `C` executes.
     But only variables that are assigned inside a closure in which they are
@@ -1139,10 +1153,10 @@ function literals, in an order determined by [horizontal inference][].
   `yield` statement, or a `yield*` statement, and `M` is a flow model, is
   defined as follows:
   - If `N` is inside a closure, let `C` be the innermost closure containing
-    `N`. Then `suspend(N, M) = conservativeJoin(M, readIn(C) ∩
-    assignedAnywhere, [])`. _While `C` is suspended, enclosing functions may
-    resume executing, and they may assign to variables that `C` reads.
-    Therefore, any promotions of such variables are discarded._
+    `N`. Then `suspend(N, M) = conservativeJoin(M, written: readIn(C) ∩
+    assignedAnywhere, writeCaptured: {})`. _While `C` is suspended, enclosing
+    functions may resume executing, and they may assign to variables that `C`
+    reads. Therefore, any promotions of such variables are discarded._
   - Otherwise, `suspend(N, M) = M`. _Code that is not inside any closure can
     only be affected by closures, and variables assigned in closures are
     already write captured._
