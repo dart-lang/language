@@ -260,7 +260,10 @@ where:
 
   _This mirrors the definition of a write being after a program point in
   [closure creation order][], and uses the same analysis order (including the
-  treatment of deferred function literal arguments) and exclusive groups._
+  treatment of deferred function literal arguments) and exclusive groups. It
+  doesn't include that definition's special treatment of the variables
+  declared in `D` in `for (D; E; U) S`, so it is slightly more conservative
+  for those variables._
 - `resumableWrittenAfter(C)` is the set of variables `v` in
   `writtenAfter(C) − Final` for which `resumableAfter(C, v)` is true.
 
