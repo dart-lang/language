@@ -112,6 +112,19 @@ example :
 -- `subst` replaces free type variables while preserving bound ones.
 example : (DartType.interface 0 [.fvar 0, .bvar 0 0]).subst (fun _ => .Object) =
     .interface 0 [.Object, .bvar 0 0] := by decide
+example :
+    (DartType.function [.fvar 0] [.bvar 0 0, .fvar 1] (.named [⟨"k", .fvar 0, true⟩])
+      (.nullable (.fvar 1))).subst (fun n => if n == 0 then .Object else .Null) =
+    .function [.Object] [.bvar 0 0, .Null] (.named [⟨"k", .Object, true⟩]) (.nullable .Null) := by
+  decide
+example :
+    (DartType.function [] [.fvar 0] (.positional [.fvar 1, .bvar 0 0]) (.fvar 0)).subst
+      (fun n => if n == 0 then .Object else .Null) =
+    .function [] [.Object] (.positional [.Null, .bvar 0 0]) .Object := by decide
+example :
+    (DartType.record [.fvar 0, .bvar 0 0] [⟨"a", .fvar 1⟩]).subst
+      (fun n => if n == 0 then .Object else .Null) =
+    .record [.Object, .bvar 0 0] [⟨"a", .Null⟩] := by decide
 
 -- `subst` on `.promoted`: renames when mapped to `.fvar`, and returns `f varId` on non-`fvar`
 -- (matching CFE and analyzer).
