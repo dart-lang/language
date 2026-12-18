@@ -199,8 +199,8 @@ reference](https://github.com/leanprover-community/iris-lean/blob/master/docs/ta
 ## Layout
 
 - `DartLang/` (`DartLang.lean`): the syntax and type representations shared by flow analysis and
-  the semantics (`Types`, `SimpleTypes`, `RuntimeTypes`, `Elements`, `Loc`, `Lowered`). This library
-  doesn't depend on iris-lean.
+  the semantics (`Types`, `SimpleTypes`, `RuntimeTypes`, `DartType`, `TypePredicates`, `Elements`,
+  `Loc`, `Lowered`). This library doesn't depend on iris-lean.
 - `FlowAnalysis/` (`FlowAnalysis.lean`): the Lean model of flow analysis.
 - `DartSemantics/` (`DartSemantics.lean`): the run-time semantics of `LoweredExpr`, the interpreter,
   and the program logic.
@@ -223,9 +223,10 @@ incrementally.
 
 What exists so far:
 
-- `DartLang` has the type representation, the run-time subtype check (`RuntimeTypes`), and the
-  initial `LoweredExpr`, with run-time values (`Value`), evaluation contexts (`EctxItem`) and
-  outcomes (`Outcome`).
+- `DartLang` has the type representation, the run-time subtype check (`RuntimeTypes`), an
+  unindexed Dart 3 type syntax (`DartType`) with the syntactic helper predicates from the
+  null-safety specification (`TypePredicates`), and the initial `LoweredExpr`, with run-time values
+  (`Value`), evaluation contexts (`EctxItem`) and outcomes (`Outcome`).
 - `FlowAnalysis` has the model of promotion chains. The rest of the model of flow analysis, which
   produces `LoweredExpr`s from surface Dart, is being developed separately and isn't here yet.
 - `DartSemantics` has the run-time semantics of `LoweredExpr`: the run-time state (`State`), how
