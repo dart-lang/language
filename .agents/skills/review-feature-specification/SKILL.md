@@ -84,6 +84,39 @@ importance:
     it consistently? Can it be more concise? Is there redundancy that can be
     eliminated?
 
+    Read it as someone who knows Dart well but hasn't seen the proposal before.
+    In particular, check:
+
+    -   **Examples:** Is there an example for each subtle rule or edge case?
+        Does the text before each example say what it illustrates (for example,
+        by ending with "For example:")?
+
+    -   **Current and proposed behavior:** Is it always clear whether the text
+        describes how Dart behaves today or how it would behave with the
+        feature?
+
+    -   **Order:** Is each concept and alternative introduced before the text
+        refers to it or argues against it? Does each paragraph stick to one
+        topic, rather than merging separate mechanisms to save words?
+
+    -   **Logic:** Do connecting words like "so", "therefore", and "however"
+        match how the statements are actually related? For example, "so"
+        shouldn't introduce an exception.
+
+    -   **References:** Is it clear what each pronoun and noun phrase refers to?
+        For example, if several type parameters have been mentioned, "the type
+        parameter" is ambiguous. Watch for shorthand that hasn't been explained,
+        and for sentences whose opening words are easy to misread.
+
+    -   **Claims about implementations:** If the text says that a change to an
+        implementation is planned or in progress, does it link to an issue or a
+        change?
+
+    -   **Level of detail:** Does the text avoid explaining concepts that
+        readers of the language specification already know? Are measurements
+        (such as how often a pattern occurs in existing code) kept out of
+        normative text, and used elsewhere only where they support a decision?
+
 -   **Mistakes:** Are there typos or other small-scale mistakes in the text?
 
 Be thorough. A mistake in a language feature can be costly.
