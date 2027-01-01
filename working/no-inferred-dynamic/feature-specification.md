@@ -4,7 +4,7 @@ Author: Paul Berry
 
 Status: Draft
 
-Version 1.4 (see [Changelog](#changelog) at end)
+Version 1.6 (see [Changelog](#changelog) at end)
 
 Experiment flag: no-inferred-dynamic
 
@@ -13,11 +13,13 @@ This feature removes the places where Dart's type inference produces the type
 
 *   When inference has to fill in a type argument and has no information to go
     on, it uses `Object?` instead of `dynamic`.
-*   When a declaration has no type annotation and inference has no way to
-    determine its type, it gets a default type instead of `dynamic`: `Object?`
-    for a variable or parameter, and `void` for most return types.
-*   The exception is a local variable declaration with no type annotation and
-    no initializer, which is a compile-time error.
+*   When a variable or parameter has no type annotation and inference has no
+    way to determine its type, that's a compile-time error.
+*   When a top-level function, method, or function type has no declared return
+    type and override inference doesn't provide one, its return type is
+    `void` (or `Object?`, for a getter or an operator).
+*   Invoking an expression whose static type is `Function` is a compile-time
+    error, as if `Function` had no `call` method.
 
 A developer who actually wants dynamic dispatch says so by writing `dynamic`.
 
@@ -48,6 +50,12 @@ have type `dynamic`, and so does a local variable initialized from them. That
 `dynamic` follows from the declaration of `d`, by way of the rules for dynamic
 invocations. What changes is that inference no longer *invents* `dynamic` where
 nothing in the program says so.
+
+There's one other place where Dart performs dynamic invocations without a
+`dynamic` in sight: invoking an expression whose static type is `Function`,
+which is treated just like invoking `dynamic`. This proposal makes that an
+error too (see [Invoking `Function`](#invoking-function)), so that every
+dynamic invocation can be traced to a `dynamic` in the source.
 
 ### Example: raw types silently defeat the type system
 
@@ -86,8 +94,9 @@ x.anything;     // accepted
 
 Nothing is missing from this declaration: it has an initializer. Inference's
 obvious answer, `Null`, isn't a useful type for a variable, so it substitutes
-`dynamic`, which turns off static checking. This proposal substitutes `Object?`
-instead, which doesn't.
+`dynamic`, which turns off static checking. This proposal gives `x` the type of
+its initializer, `Null`, instead. Since `Null` has no members other than those
+of `Object`, `x.anything` is a compile-time error.
 
 ### Example: the implementations disagree
 
@@ -128,8 +137,8 @@ no type annotation and no default value the type `Object?`, and does the same
 when the default value is `null`, explaining: *"Dart has traditionally assumed
 the type `dynamic` in such situations. We have chosen the more strictly checked
 type `Object?` instead, in order to avoid introducing run-time type checking
-implicitly."* (This proposal extends that feature's rules to all parameters;
-see [Parameters](#parameters).)
+implicitly."* (This proposal goes further, making the first kind of parameter
+an error, and giving the second type `Null`; see [Parameters](#parameters).)
 
 [primary constructors]: ../../accepted/3.13/primary-constructors/feature-specification.md
 
@@ -143,56 +152,71 @@ Before that, null safety removed several places where Dart invented `dynamic`:
 | Function literal parameter whose context type is a subtype of `Null` | `dynamic` | `Object?` |
 | Recursive call to a local function with no declared return type | `dynamic` | inference failure (as specified; see [Recursive local functions](#recursive-local-functions)) |
 
-The third and fourth rows are exactly the change this proposal makes
+The third and fourth rows are the same kind of change this proposal makes
 elsewhere. The fifth shows that the specification already treats a recursive
-call as an inference failure rather than as a source of `dynamic`; this
-proposal gives such a function a default return type instead. *(The change to
-type parameter bounds didn't reach instantiate to bound, which still uses
-`dynamic` for an omitted bound; see
-[Instantiate to bound](#instantiate-to-bound).)*
+call as an inference failure rather than as a source of `dynamic` (when the
+call's result type is needed for inference); this proposal goes further,
+making any reference to a local function from its own body a compile-time
+error unless the function has a declared return type. *(The change to type
+parameter bounds didn't reach instantiate to bound, which still uses `dynamic`
+for an omitted bound; see [Instantiate to bound](#instantiate-to-bound).)*
 
 ## Overview
 
 *This section is informal. The normative rules are in
 [Static semantics](#static-semantics).*
 
-The changes follow three rules:
+The changes follow four rules:
 
 *   **A type argument that inference would have to invent becomes `Object?`.**
     This covers raw types (`List` means `List<Object?>`), unconstrained type
     variables in generic inference (`var l = [];` gives `List<Object?>`), and
     greatest closures.
-*   **A local variable declaration with no type and no initializer is a
+*   **A variable or parameter whose type can't be determined is a
     compile-time error.**
-*   **Any other declaration whose type can't be determined gets a default
-    type.**
-    A parameter with no type and nothing to infer one from, or a top-level
-    variable or field with no type and no initializer, gets type `Object?`. An
-    omitted return type is `void` (or `Object?`, for a getter or an operator
-    other than `[]=`), regardless of the body. This applies to top-level
-    functions, methods, function types, and recursive local functions, but not
-    to function literals and non-recursive local functions, whose return types
-    are still inferred from their bodies.
+    This covers variables (local, top-level, static, and instance) with no
+    type and no initializer, and parameters with no type and nothing to infer
+    one from, unless override inference provides a type.
+*   **An omitted return type that can't be determined gets a default type.**
+    It's `void` (or `Object?`, for a getter or an operator other than `[]=`),
+    regardless of the body. This applies to top-level functions, methods, and
+    function types, but not to function literals and local functions, whose
+    return types are still inferred from their bodies. *(A local function
+    whose body refers to the function itself can't have its return type
+    inferred, so if it has no declared return type, that's a compile-time
+    error.)*
+*   **`Function` can't be invoked.** Invoking an expression whose static type
+    is `Function` (as in `f()` or `f.call()`) is a compile-time error, rather
+    than a dynamic invocation. A developer who wants a dynamic invocation casts
+    to `dynamic`; one who knows the function's type casts to that type, or,
+    better, declares it.
 
-Why these defaults? A parameter always has a value when its function runs. If
-the body doesn't use it, its type doesn't matter, and `Object?` accepts any
-argument. If the body does use it in a way that needs a more specific type,
-the resulting errors lead the author to write one. Similarly, `void` is what
-an author who omits a return type usually means, and since the default doesn't
-depend on the body, a function's signature can still be understood without
-reading its body. A getter or an operator exists to produce a value, though, so
-`void` would make every use of it an error; in this circumstance, `Object?` is
-used instead.
-
-Why is a local variable declaration with no type and no initializer different?
-Mainly because reporting the error at the declaration puts it where the fix
-goes; see [Variables](#variables) for the full rationale and supporting data.
+Why treat variables and parameters differently from return types? Filling in
+`Object?` as the type of a variable or parameter is rarely what the author
+wants: Dart doesn't narrow a variable's declared type when a value is assigned
+to it, and most uses of an untyped parameter need something more specific.
+So most such declarations would end up causing errors anyway, at their use
+sites, far from the declaration. Reporting a single error at the
+declaration puts the error where the fix goes (see [Variables](#variables)
+and [Parameters](#parameters) for supporting data). An omitted return type is
+different: `void` is what an author who omits a return type usually means,
+and since the default doesn't depend on the body, a function's signature can
+still be understood without reading its body. A getter or an operator exists
+to produce a value, though, so `void` would make every use of it an error; in
+this circumstance, `Object?` is used instead.
 
 Some notes:
 
 *   A variable whose initializer has type `Null` (as in `var x = null;`) gets
-    type `Object?`. *Giving such a variable type `Null` would be practically
-    useless.*
+    type `Null`, the type of its initializer. Likewise, an untyped optional
+    parameter whose default value has type `Null` (as in `[x = null]`) gets
+    type `Null`.
+*   As an exception to the rule for parameters, a parameter named `_` with no
+    type and nothing to infer one from (as in `void f(_) {}`) gets type
+    `Object?`, unless it's a declaring parameter
+    (which follows the general rule for parameters). As a parameter type,
+    `Object?` accepts any argument, and since such a `_` can't be referred to,
+    nothing is lost.
 *   A generator function literal or local function with no `yield` gets element
     type `Never`, since it produces no elements.
 
@@ -202,24 +226,25 @@ Some notes:
 | `class D<T extends Comparable<T>> {}` then `D d;` | `D<Comparable<dynamic>>` | `D<Comparable<Object?>>` |
 | `var l = [];` | `List<dynamic>` | `List<Object?>` |
 | `var m = {};` | `Map<dynamic, dynamic>` | `Map<Object?, Object?>` |
-| `var x;` (local variable) | `dynamic` | error |
-| `var x;` (top-level variable or field) | `dynamic` | `Object?` |
-| `var x = null;` | `dynamic` | `Object?` |
-| `void f(x) {}` | `x` is `dynamic` | `x` is `Object?` |
+| `var x;` | `dynamic` | error |
+| `var x = null;` | `dynamic` | `Null` |
+| `void f(x) {}` | `x` is `dynamic` | error |
 | `void f(_) {}` | `_` is `dynamic` | `_` is `Object?` |
 | `void f([x = 0]) {}` | `x` is `dynamic` | `x` is `int` |
-| `class C(var x);` (primary constructor) | `x` is `Object?` | `x` is `Object?` |
-| `class C(x);` (primary constructor) | `x` is `dynamic` | `x` is `Object?` |
+| `void f([x = null]) {}` | `x` is `dynamic` | `x` is `Null` |
+| `class C(var x);` (primary constructor) | `x` is `Object?` | error |
+| `class C(x);` (primary constructor) | `x` is `dynamic` | error |
 | `class C([var x = 0]);` (primary constructor) | `x` is `int` | `x` is `int` |
-| `var g = (x) => x;` | `x` is `dynamic` | `x` is `Object?` |
+| `var g = (x) => x;` | `x` is `dynamic` | error |
 | `f() {}` (top-level) | returns `dynamic` | returns `void` |
 | `f() => 0;` (top-level) | returns `dynamic` | returns `void` |
 | `f() { return 0; }` (top-level) | returns `dynamic` | error (returns `void`) |
 | `get g => 0;` (top-level) | `dynamic` | `Object?` |
 | `Function(int)` | `dynamic Function(int)` | `void Function(int)` |
-| `fib(int n) => ... fib(n - 1) ...;` (local) | returns `dynamic` | error (returns `void`) |
+| `fib(int n) => ... fib(n - 1) ...;` (local) | returns `dynamic` | error |
 | `var f = () sync* {};` | `Iterable<dynamic>` (analyzer) or `Iterable<Null>` (CFE) | `Iterable<Never>` |
 | `Object f() sync* { ... }` | element type `dynamic` | element type `Object?` |
+| `Function f; f();` | dynamic invocation | error |
 
 ## Static semantics
 
@@ -265,6 +290,84 @@ compatible as override signatures.*
 *A bound that is written as `Object` or `Object?` is unaffected:
 `class F<T extends Object> {}` already instantiates to `F<Object>`, and
 `class G<T extends Object?> {}` already instantiates to `G<Object?>`.*
+
+#### Which library's rules apply
+
+The changes above apply whenever code in a library with the feature enabled
+needs instantiate to bound: for a raw type, or for type arguments that
+inference fills in (see
+[Unconstrained type variables](#unconstrained-type-variables)). This is the
+case even if the type parameters are declared in a library without the
+feature. Conversely, code in a library without the feature still gets
+`dynamic` for an omitted bound and in cycle breaking, even if the type
+parameters are declared in a library with the feature. For example:
+
+```dart
+// lib1.dart, language version without the feature
+T make<T>() => ...;
+
+// lib2.dart, language version with the feature
+import 'lib1.dart';
+var x = make();  // make<Object?>()
+
+// lib3.dart, language version without the feature
+import 'dart:async';  // dart:async has the feature
+var c = Completer();  // Completer<dynamic>, as today
+```
+
+*Type arguments that aren't written belong to the code that omits them, not
+to the declaration. So opting a library (including a core library) into this
+feature doesn't change the type arguments filled in for its users, and code in
+a library with the feature never gets `dynamic` from instantiate to bound
+(unless a bound says `dynamic`), regardless of where the type parameter is
+declared.*
+
+*Only the type arguments being filled in follow the library that omits them.
+A bound is part of the declaration, so it has whatever meaning it has in the
+declaring library. For example, if a library without the feature declares
+`class C<T extends Box> {}`, the bound of `T` is `Box<dynamic>`, and a raw `C`
+in a library with the feature means `C<Box<dynamic>>`. The raw `Box` in the
+bound isn't instantiated again under the rules of the library using `C`.*
+
+#### Combined member signatures
+
+When a class, mixin, enum, or extension type inherits more than one signature
+for a generic member, the type parameters of its combined member signature
+have bounds computed using `NNBD_TOP_MERGE`, where an omitted bound is treated
+as `Object?` (null safety specification, "Combined member signatures"). In a
+library with the feature enabled, instantiate to bound for the combined member
+signature uses those bounds. *Since the feature treats an omitted bound the
+same as `Object?`, it doesn't matter whether a merged bound counts as omitted,
+or which of the inherited signatures comes first. The result is `dynamic` only
+if every inherited signature's bound says `dynamic`. For example:*
+
+```dart
+abstract class P { T f<T>(); }
+abstract class Q { T f<T extends Object?>(); }
+abstract class R { T f<T extends dynamic>(); }
+abstract class R2 { T f<T extends dynamic>(); }
+abstract class PQ implements P, Q {}
+abstract class QP implements Q, P {}
+abstract class PR implements P, R {}
+abstract class RR implements R, R2 {}
+
+void test(PQ pq, QP qp, PR pr, RR rr) {
+  pq.f();  // f<Object?>()
+  qp.f();  // f<Object?>()
+  pr.f();  // f<Object?>()
+  rr.f();  // f<dynamic>()
+}
+```
+
+*The specifications don't say what instantiate to bound gives for a combined
+member signature in a library without the feature (see
+[Specification cleanups](#specification-cleanups)). The CFE's result depends
+on which inherited signature comes first, and the analyzer is being changed to
+match it ([sdk CL 590576][]). In such a library, `pq.f()` is `f<dynamic>()`,
+`qp.f()` is `f<Object?>()`, and `pr.f()` and `rr.f()` are `f<dynamic>()`.
+This feature doesn't change that.*
+
+[sdk CL 590576]: https://dart-review.googlesource.com/c/sdk/+/590576
 
 ### Type inference
 
@@ -322,26 +425,36 @@ conformance fix: no specification text changes.*
 
 When the type of a variable declared without a type annotation is inferred from
 its initializing expression, and the inferred type of that expression is
-`Null`, the variable's type is `Object?` instead of `dynamic`.
+`Null`, the variable's type is `Null`. *That is, the special case that replaces
+`Null` with `dynamic` is removed, and such a variable gets the type of its
+initializer, like any other variable.*
 
 ```dart
-var x = null;  // Object?
+var x = null;  // Null
+x = 1;         // Error: an int can't be assigned to a variable of type Null.
 ```
 
 *This applies to local variables, top-level variables, and static and instance
 fields. An instance variable whose type is provided by override inference gets
 that type instead, as it does today; override inference takes precedence over
-the initializer. It matches the rule the primary constructors feature uses for a
-declaring parameter whose default value is `null`. An initializer of type
-`Never` (such as `throw 'x'`) gives the variable type `Never`, as it does
-today. (The type inference specification says that `dynamic` is used whenever
-the initializer's type is a subtype of `Null`, which would include `Never`, but
-the implementations only do this for `Null`; see
-[Specification cleanups](#specification-cleanups).)*
+the initializer. An initializer of type `Never` (such as `throw 'x'`) gives the
+variable type `Never`, as it does today. (The type inference specification says
+that `dynamic` is used whenever the initializer's type is a subtype of `Null`,
+which would include `Never`, but the implementations only do this for `Null`;
+see [Specification cleanups](#specification-cleanups).)*
 
-*For a local variable, this rule deliberately differs from the rule for a
-variable with no initializer, which is an error (see [Variables](#variables),
-and see also [Open questions](#open-questions)).*
+*A variable of type `Null` is rarely useful, since `null` is the only value
+that can be assigned to it, so an author who writes `var x = null;` usually
+needs to write a type instead. But such a declaration does have an initializer,
+so its type isn't missing, and `Null` is simply the type of that initializer.
+Giving it a type that the initializer doesn't imply (such as `Object?`), or
+making it an error, would each need a special case, and would raise the
+question of whether the special case applies only to the literal `null`, to
+any constant expression whose value is `null`, or to any expression of type
+`Null`. Such declarations appear to be rare: in a corpus of about 43 million
+lines of open-source Dart code (popular pub packages and open-source Flutter
+apps), there were 11 local variables declared as `var x = null;` or
+`final x = null;`.*
 
 #### Generator element types
 
@@ -403,24 +516,21 @@ It's only visible through `Type` objects, as above (see also
 
 #### Variables
 
-It's a compile-time error if a local variable declaration declares a variable
-without a type annotation and without an initializing expression.
-
-A top-level, static, or instance variable declaration that declares a variable
-without a type annotation and without an initializing expression gives the
-variable the type `Object?`, unless its type is provided by override
-inference.
+It's a compile-time error if a variable declaration (a local variable
+declaration, or a top-level, static, or instance variable declaration) declares
+a variable without a type annotation and without an initializing expression,
+unless its type is provided by override inference.
 
 *A type annotation isn't the only way for a variable to get a declared type: an
 instance variable can inherit its type from its superinterfaces through
 override inference, as `Sub.i` does below.*
 
-*These rules apply whether the variable is declared with `var`, `final`, or
+*The rule applies whether the variable is declared with `var`, `final`, or
 `late` (or, for a non-local variable, `abstract` or `external`). (A variable
 declared with no keyword at all must have a type annotation, and a `const`
-variable must have an initializer, so neither can be affected.) They apply to
-each variable separately: in `var x = 1, y;` (as a local variable
-declaration), `y` has no initializing expression, so it's an error.*
+variable must have an initializer, so neither can be affected.) It applies to
+each variable separately: in `var x = 1, y;`, `y` has no initializing
+expression, so it's an error.*
 
 ```dart
 void f() {
@@ -430,16 +540,16 @@ void f() {
   var d = 1, e;   // Error (for `e`).
 }
 
-var t;            // OK: type Object?.
+var t;            // Error.
 
 class C {
-  static var s;   // OK: type Object?.
-  final f;        // OK: type Object?.
+  static var s;   // Error.
+  final f;        // Error.
   C(this.f);
 }
 
 abstract class A {
-  abstract var j; // OK: type Object?.
+  abstract var j; // Error.
 }
 
 abstract class Base {
@@ -460,26 +570,31 @@ clause), and its stack trace variable gets type `StackTrace`; and a pattern
 variable gets its type from the matched value. (A pattern variable declaration
 such as `var (x, y) = (1, 0);` always has an initializer.)*
 
-*The rationale for making an untyped local variable declaration with no
-initializer an error is that reporting the error at the declaration puts the
-error where the fix goes. Data from open-source code suggests that giving such
-a variable type `Object?` instead would usually just move the error to its
-usage sites (for example, as an error about a member that doesn't exist on
-`Object?`), far from the declaration. Among 275 such local variables,
-collected from popular pub packages and open-source Flutter apps, 56 (20%)
-would have compiled without errors with type `Object?`, and 7 more were unused
-or in code that isn't meant to compile. Each of the remaining 212 (77%) would
-have caused errors elsewhere, and in each case, the appropriate fix was to add
-a type at the declaration: a specific type in 190 cases, `dynamic` in 20, and
-a nullable type or `num` in 2.*
+*The rationale for making these declarations errors is that reporting the
+error at the declaration puts the error where the fix goes. Data from
+open-source code suggests that giving such a variable type `Object?` instead
+would usually just move the error to its usage sites (for example, as an error
+about a member that doesn't exist on `Object?`), far from the declaration.
+Among 275 such local variables, collected from popular pub packages and
+open-source Flutter apps, 56 (20%) would have compiled without errors with type
+`Object?`, and 7 more were unused or in code that isn't meant to compile. Each
+of the remaining 212 (77%) would have caused errors elsewhere, and in each
+case, the appropriate fix was to add a type at the declaration: a specific type
+in 190 cases, `dynamic` in 20, and a nullable type or `num` in 2. Top-level
+variables and fields with no type and no initializer are rare in null-safe
+code, but the picture is similar: among 154 such declarations in null-safe
+open-source code, about 68% would have caused errors elsewhere with type
+`Object?`, nearly all of them fixed by writing a specific type at the
+declaration.*
 
 *Kotlin, Swift, and C# also reject a local variable declaration with no type
 and no initializer, although they accept one with a type and no initializer
 (checking that the variable is assigned before it's read).*
 
-*Top-level variables and fields get `Object?` instead, as parameters do.
-Whether they should be errors too is an open question (see
-[Open questions](#open-questions)).*
+*A field initialized by a constructor, as in `class C { final f; C(this.f); }`
+above, is an error for the same reason as a declaring parameter of a primary
+constructor with no type, as in `class C(final f);` (see
+[Parameters](#parameters)).*
 
 #### Parameters
 
@@ -493,11 +608,21 @@ following that applies:
     with a corresponding parameter, that corresponding parameter.
 4.  **New:** if the parameter is optional and has a default value, the default
     value. Its type is the static type of the default value expression,
-    inferred in the empty context, or `Object?` if that type is `Null`.
-5.  **New:** otherwise, `Object?`.
+    inferred in the empty context.
+5.  **New:** if the parameter's name is the wildcard `_` and it isn't a
+    declaring parameter, `Object?`. *(A declaring parameter named `_` declares
+    a field or representation variable named `_`, which can be read, so it's
+    treated like any other declaring parameter.)*
 
-*Items 4 and 5 are the rules the primary constructors feature already uses for
-declaring parameters, extended to all parameters.*
+If none of these applies, it's a compile-time error.
+
+*Item 4 is the rule the primary constructors feature already uses for
+declaring parameters, extended to all parameters, except that a default value
+of type `Null` gives the parameter type `Null` rather than `Object?`, for
+consistency with [variables initialized with a `Null`-typed
+expression](#variables-initialized-with-a-null-typed-expression). A
+parameter's default value is part of its function's signature, not its body,
+so this doesn't make a signature depend on a body.*
 
 *This applies to parameters of functions, methods, constructors, setters,
 operators, and function literals, and to the parameters inside old-style
@@ -510,44 +635,58 @@ by [Return types](#return-types) rather than by this rule.*
 
 *   *An untyped optional parameter with a default value gets its type from the
     default value, and one with no default value (and no type from anywhere
-    else) gets type `Object?`. Declaring parameters of primary constructors are
-    unchanged. A non-declaring parameter of a primary constructor follows the
-    same rule as any other parameter.*
+    else) is an error. This applies to declaring parameters of primary
+    constructors too, where it changes the rules of the primary constructors
+    feature in two ways: a declaring parameter with no default value becomes
+    an error, where that feature gives it type `Object?`, and one whose
+    default value has type `Null` gets type `Null`, where that feature gives
+    it type `Object?`.*
 
     ```dart
-    void f([x = 0]) {}        // x is int (today: dynamic).
-    void g({y = null}) {}     // y is Object? (today: dynamic).
-    void h([z]) {}            // z is Object? (today: dynamic).
-    class C(var x);           // x is Object?, as it is today.
-    class D([var x = 0]);     // x is int, as it is today.
-    class E(x);               // x is Object? (today: dynamic).
-    extension type F(x);      // x is Object?, as it is today.
+    void f([x = 0]) {}        // OK: x is int (today: dynamic).
+    void g({y = null}) {}     // OK: y is Null (today: dynamic).
+    void h([z]) {}            // Error (today: z is dynamic).
+    void i(_) {}              // OK: _ is Object? (today: dynamic).
+    class C(var x);           // Error (today: x is Object?).
+    class D([var x = 0]);     // OK: x is int, as today.
+    class E([var x = null]);  // OK: x is Null (today: Object?).
+    class F(x);               // Error (today: x is dynamic).
+    class G(var _);           // Error (today: the field `_` is Object?).
+    extension type H(x);      // Error (today: x is Object?).
     ```
 
-*   *A parameter of a function literal with no context, or whose context type
-    isn't a function type (such as `Function` or `Object`), gets type `Object?`
-    unless it has a default value:*
+    *A parameter of type `Null` is rarely useful, since the only argument it
+    accepts is `null`. But it follows from treating a default value of `null`
+    like any other default value.*
+
+*   *A function literal with no context, or whose context type isn't a function
+    type (such as `Function` or `Object`), can't have untyped parameters,
+    except optional ones with default values, and ones named `_`:*
 
     ```dart
-    var g = (x) => x;        // x is Object?, so g is Object? Function(Object?).
-    var h = (int x) => x;    // x is int.
-    var i = ([x = 0]) => x;  // x is int, from the default value.
+    var g = (x) => x;        // Error.
+    var h = (int x) => x;    // OK.
+    var i = ([x = 0]) => x;  // OK: x is int, from the default value.
+    var j = (_) => 0;        // OK: _ is Object?.
     ```
 
-*   *Likewise, an extra optional parameter of a function literal (beyond its
-    context function type) gets type `Object?` unless it has a default value.*
+*   *Likewise, a function literal with extra optional parameters (beyond its
+    context function type) can't leave them untyped, unless they have default
+    values or are named `_`.*
 
     ```dart
     void f(void Function(int) callback) {}
 
-    f((a, [b]) {});     // `b` is Object?: no corresponding context parameter.
-    f((a, {b}) {});     // `b` is Object?: same reason.
-    f((a, [b = 0]) {}); // `b` is int, from the default value.
+    f((a, [b]) {});     // Error: `b` has no corresponding context parameter.
+    f((a, {b}) {});     // Error: same reason.
+    f((a, [b = 0]) {}); // OK: `b` is int, from the default value.
+    f((a, [_]) {});     // OK: `_` is Object?.
     ```
 
-*   *And a parameter that a method adds (beyond the parameters in the combined
-    member signature of the members it overrides) gets type `Object?` unless it
-    has a default value. (Today such a parameter gets type `dynamic`.)*
+*   *And a method that adds a parameter (beyond the parameters in the combined
+    member signature of the members it overrides) can't leave that parameter
+    untyped, unless it has a default value or is named `_`. (Today such a
+    parameter gets type `dynamic`.)*
 
     ```dart
     abstract class A {
@@ -555,17 +694,33 @@ by [Return types](#return-types) rather than by this rule.*
     }
 
     class B extends A {
-      void m(x, [y]) {}      // `y` is Object?. (`x` is int.)
+      void m(x, [y]) {}      // Error: `y` has no type. (`x` is int.)
     }
 
     class C extends A {
-      void m(x, [y = '']) {} // `y` is String. (`x` is int.)
+      void m(x, [y = '']) {} // OK: `y` is String. (`x` is int.)
     }
     ```
 
+*   *Unlike the existing `inference_failure_on_untyped_parameter` diagnostic,
+    this rule doesn't exempt parameters that the body never refers to. A
+    parameter's type is part of its function's signature, so it can't depend on
+    the body.*
+
 *   *The error handlers taken by `Future.catchError`, `Future.then`'s `onError`,
     and `Stream.listen`'s `onError` are declared with type `Function`, so their
-    untyped parameters get type `Object?`. See [Compatibility](#compatibility).*
+    parameters must be typed, unless they're named `_` (as in
+    `future.catchError((_) { ... })`), in which case they get type `Object?`.
+    See [Compatibility](#compatibility).*
+
+*The rationale is the same as for [variables](#variables): giving such a
+parameter type `Object?` would usually just move the error to its uses. In a
+sample of untyped parameters with nothing to infer a type from, about 60% to
+75% of those whose type matters (that is, excluding unused parameters) would
+have caused errors with type `Object?`, and more than 90% of those errors were
+fixed by writing a specific type on the parameter. (The sample consisted of 200
+such parameters from Google's internal codebase, and about 200 from popular pub
+packages and open-source Flutter apps.)*
 
 #### Return types
 
@@ -595,8 +750,9 @@ assignment such as `a += b`). (`operator ==` gets return type `bool` from
 `Object` by override inference.)*
 
 *Setters and `operator []=` aren't affected: when their return type is omitted
-it's already `void`. Function literals and non-recursive local functions aren't
-affected: their return types are inferred from their bodies.*
+it's already `void`. Function literals and local functions aren't affected:
+their return types are inferred from their bodies (but see
+[Recursive local functions](#recursive-local-functions)).*
 
 ```dart
 f() {}                    // Returns void.
@@ -606,7 +762,7 @@ i() async {}              // Returns void.
 j() sync* {}              // Error: a generator can't return void.
 get k => 1;               // k has type Object?.
 void l(callback()) {}     // callback has type void Function().
-typedef F(x);             // F is void Function(Object?).
+typedef F(int x);         // F is void Function(int).
 typedef G = Function();   // G is void Function().
 
 class C {
@@ -624,22 +780,28 @@ type `void`.*
 
 #### Recursive local functions
 
-If a local function declaration has no declared return type and its body
-refers to the function itself (by calling it or by tearing it off), its return
-type is `void`.
+It's a compile-time error if a local function declaration has no declared
+return type and its body refers to the function itself (by calling it or by
+tearing it off).
 
 ```dart
 void main() {
-  // Error: `fib(n - 1)` has type void, so its value can't be used.
-  fib(int n) => n < 2 ? n : fib(n - 1) + fib(n - 2);
+  fib(int n) => n < 2 ? n : fib(n - 1) + fib(n - 2); // Error.
 
   int fib2(int n) => n < 2 ? n : fib2(n - 1) + fib2(n - 2); // OK.
 
-  visit(Node? node) {     // OK: returns void.
+  visit(Node? node) {     // Error.
     if (node == null) return;
     visit(node.left);
     print(node.value);
     visit(node.right);
+  }
+
+  void visit2(Node? node) { // OK.
+    if (node == null) return;
+    visit2(node.left);
+    print(node.value);
+    visit2(node.right);
   }
 }
 ```
@@ -648,13 +810,23 @@ void main() {
 recursive call whose result type is needed for inference is an inference
 failure. Neither implementation does this today: both give the recursive call
 type `dynamic`, and that `dynamic` becomes the function's inferred return type
-whenever the call's result is returned. This rule replaces the inference with
-a simple syntactic rule, and gives the same default as an omitted return type
-elsewhere. A recursive local generator needs a declared return type, since a
-generator can't have return type `void`. Likewise, a recursive `async` local
-function gets return type `void`, not `Future<void>`, so if it awaits its own
-recursive calls (as in `await visit(node.left);`), it needs a declared return
-type such as `Future<void>`.*
+whenever the call's result is returned. This rule replaces the inference
+failure with a simple syntactic rule, and makes it an error, for consistency
+with the rules for variables and parameters.*
+
+*This makes a local function declaration behave like a top-level variable,
+static field, or `late` instance field initialized with a function literal: in
+`final f = (int n) => ... f(n - 1) ...;`, `f` is already an error when it has
+no declared type, because its type depends on itself. In both cases, the fix
+is to declare the type, after which the recursion is fine. It also means that
+adding a recursive call to the body of a local function with no declared
+return type causes an error at the declaration. (We considered making such a
+function's return type `void`, but then adding a recursive call would silently
+change the function's return type from the type inferred from its body to
+`void`. We also considered making every local function with no declared return
+type return `void`, as for top-level functions, but that would break far more
+code, since today a non-recursive local function's return type is inferred
+precisely from its body, without inventing `dynamic`.)*
 
 #### Augmenting declarations
 
@@ -662,8 +834,11 @@ The rules in this section apply to introductory declarations. An augmenting
 declaration that omits a type gets it from the declaration it augments, as
 specified by the [augmentations][] feature, so it isn't affected. An
 augmentation can't supply the introductory declaration's type, so an
-introductory declaration whose type can't be determined gets the default type
-described above even if it's augmented:
+introductory variable or parameter whose type can't be determined is still an
+error, and an introductory declaration whose return type can't be determined
+gets the default type described above, even if it's augmented (except that
+an optional parameter's type can be inferred from a default value supplied by
+an augmentation, as described below):
 
 ```dart
 get x;                      // Type Object?: no declared type.
@@ -686,6 +861,92 @@ augment void f([x = 0]) {}
 ```
 
 [augmentations]: ../augmentations/feature-specification.md
+
+### Invoking `Function`
+
+In a library with the feature enabled, the type `Function` behaves as if it
+had no member named `call`. The language specification has several rules that
+treat a `Function` bounded type (`Function`, or a type variable or promoted
+type variable whose bound is `Function` bounded) as if it had such a member.
+In such a library, they don't apply:
+
+*   **Function invocation** ("Binding Actuals to Formals"): it's a
+    compile-time error to invoke an expression whose static type is `Function`
+    bounded, as in `f(args)`, or a getter or field whose type is `Function`
+    bounded, as in `o.callback(args)` (and likewise for `super.callback(args)`,
+    `C.callback(args)`, and `E(o).callback(args)`), rather than performing a
+    dynamic invocation.
+*   **Ordinary method invocation** ("Ordinary Invocation"): it's a
+    compile-time error to invoke a method named `call` on a receiver whose
+    static type is `Function` bounded, as in `f.call(args)` or
+    `f?.call(args)`.
+*   **Method extraction** ("Getter Access and Method Extraction"): it's a
+    compile-time error to tear off `call` from a receiver whose static type is
+    `Function` bounded, as in `f.call` or `f?.call`. Since an object pattern
+    reads its fields using property extraction, this also makes an object
+    pattern such as `Function(:var call)` an error.
+*   **Extensions** ("Applicability of an Extension" and "The call Member of an
+    Extension"): a `Function` bounded type is no longer considered to have a
+    member named `call`. So an extension that declares a member named `call`
+    can apply to a receiver whose static type is `Function` bounded, as it can
+    for any other type with no member named `call`, and then the errors above
+    don't occur. For example, with `extension E on Object { void call(int x)
+    {} }` in scope, `f(1)` and `f.call(1)` invoke `E.call`.
+
+*The same applies when the receiver's static type is `Function?` (or another
+nullable `Function` bounded type), whether the access is null-aware or not:
+`Function` has no `call` member to look up.*
+
+```dart
+class C {
+  void call(int x) {}
+}
+
+void f(Function g, Function? n, void Function(int) h, Object? o) {
+  g(1);                         // Error.
+  g.call(1);                    // Error.
+  var c = g.call;               // Error.
+  n?.call(1);                   // Error.
+  n!(1);                        // Error.
+  var d = n?.call;              // Error.
+  if (o case Function(:var call)) {} // Error.
+  (g as dynamic)(1);            // OK: an explicit dynamic invocation.
+  (g as void Function(int))(1); // OK: a cast to a function type.
+  h(1);                         // OK: h has a function type.
+  Function.apply(g, [1]);       // OK: Function.apply takes a Function.
+  if (o is Function) {}         // OK.
+  Function k = C();             // OK: implicitly tears off C.call.
+}
+```
+
+*Today, invoking a `Function` is a dynamic invocation: its arguments are only
+checked at runtime, just as for `dynamic`. But nothing in the source says so,
+and the type `Function` is often written where a specific function type was
+intended (for example, a callback that's always called with no arguments).
+Making the invocation an error means that every dynamic invocation in a
+library with the feature enabled can be traced to a type that is, or was cast
+to, `dynamic`. It also makes `Function` a tag interface for function types,
+just as `Record` is for record types: a supertype of all function types, with
+only the members of `Object`.*
+
+*Tearing off `f.call` can't cause a dynamic invocation by itself (it just
+evaluates to `f`), but we're making it an error too, so that `Function`
+consistently has no `call` member.*
+
+*This also resolves a concern about least upper bounds. When two function
+types have different shapes (for example, different numbers of positional
+parameters), their least upper bound is `Function`, so today inference can
+produce an expression that can be invoked with no compile-time checking:*
+
+```dart
+void f(bool b) {
+  var g = b ? (int x) => x : () => '';  // g has type Function.
+  g(1, 2, 3);  // Today: accepted, throws at runtime. With this feature: error.
+}
+```
+
+*With this feature, the least upper bound is still `Function`, but such an
+expression can no longer be invoked without casting to `dynamic`.*
 
 ### What doesn't change
 
@@ -734,6 +995,40 @@ the same either way, since the two types are mutual subtypes. The difference
 can only be observed through `Type` objects, for example obtained using
 `runtimeType`, and inspected using `==` or `toString()`.
 
+When a dynamic invocation of a generic function omits the type arguments,
+they're filled in using instantiate to bound, under the rules of the library
+declaring the type parameters rather than the invoking library. *This is an
+exception to the rule in
+[Which library's rules apply](#which-librarys-rules-apply): a dynamic
+invocation has no static type arguments to fill in at compile time, so the
+invoking library's rules can't be applied.* So if the type parameters are
+declared in a library with the feature enabled, the type arguments are
+affected by both of the feature's changes to instantiate to bound (see
+[Instantiate to bound](#instantiate-to-bound)): an omitted bound gives
+`Object?` (was `dynamic`), and so does cycle breaking, for a bound that refers
+to a type parameter (as in `T extends Comparable<T>`). For example:
+
+```dart
+List<T> f<T>() => <T>[];  // in a library with the feature enabled
+
+void g(dynamic h) {
+  print(h().runtimeType);   // g(f) prints List<Object?> (was List<dynamic>)
+}
+```
+
+This applies to generic functions, methods (including inherited ones and
+`call` methods), and function literals, however they're invoked dynamically
+(including through a static type of `Function` in a library without the
+feature, and using `Function.apply`). For a torn-off generic constructor, the
+type parameters in question are those of the class, extension type, or
+typedef, as appropriate. For a `noSuchMethod` forwarder, the type parameters
+in question are those of the member signature it implements, so the type
+arguments are filled in under the rules of the library declaring that member.
+If the forwarder implements a combined member signature, which has no single
+declaration, they're filled in under the rules of the library containing the
+class or enum that induces the combined member signature (see
+[Combined member signatures](#combined-member-signatures)).
+
 Some changes make a reified type more specific, though, and those can also
 change the outcome of `is` and `as` checks, and of dynamic invocations:
 
@@ -741,6 +1036,11 @@ change the outcome of `is` and `as` checks, and of dynamic invocations:
     `f` has runtime type `void Function([int])` (was
     `void Function([dynamic])`), so `f is void Function([String])` is now
     false, and a dynamic invocation `(f as dynamic)('a')` now throws.
+    Similarly, given `void g([x = null])`, `g` has runtime type
+    `void Function([Null])`, so `(g as dynamic)(1)` now throws.
+*   **Variables initialized with `null`.** Given `class C { var x = null; }`
+    (or `class C([var x = null]);`), the setter for `x` now accepts only
+    `null`, so a dynamic assignment `(c as dynamic).x = 1` now throws.
 *   **Generators with no `yield`.** Given `var f = () sync* {};`, `f()` is now
     an `Iterable<Never>` (the CFE gives `Iterable<Null>` today), so
     `f() is Iterable<int>` is now true.
@@ -777,7 +1077,9 @@ interact with libraries that have earlier language versions.
 **Each declaration has one type, determined by the language version of the
 library that declares it.** Every reader sees that type, regardless of its own
 language version. Likewise, the type of an expression is determined by the
-rules of the library containing it.
+rules of the library containing it, including any type arguments filled in by
+instantiate to bound or by inference (see
+[Which library's rules apply](#which-librarys-rules-apply)).
 
 ```dart
 // lib1.dart, language version without the feature
@@ -811,11 +1113,19 @@ on language version 2.17, before horizontal inference, sees the type of
 even though the same initializer inferred in the 2.17 library would be an
 error.*
 
+*Similarly, the rule in [Invoking `Function`](#invoking-function) follows the
+library containing the invocation. Invoking a `Function`-typed declaration
+is an error in a library with the feature enabled, wherever the declaration
+is, and it's still allowed in a library without the feature.*
+
 *Because the migration (see [Migration](#migration)) makes every affected type
 explicit before the language version is bumped, opting a library into this
 feature doesn't change any type its users see. Its users are only affected if
 its author later changes a declaration's type, for example from `List<dynamic>`
-to `List`, which is an ordinary API change.*
+to `List`, which is an ordinary API change. The one exception is dynamic
+invocations: at runtime, a dynamic invocation of one of the library's generic
+functions that omits the type arguments may get `Object?` instead of `dynamic`
+(see [Runtime semantics](#runtime-semantics)).*
 
 *A class on an older language version that overrides a member declared in a
 library with the feature enabled gets that member's types through override
@@ -834,21 +1144,28 @@ that library in these ways:
     unconstrained inference, or by a greatest closure, now sees `Object?`, so
     member accesses and calls that were dynamically dispatched become
     compile-time errors.
-*   Declarations with no type that can't be inferred change from `dynamic` to
-    `Object?` (variables and parameters) or `void` (most return types), so code
-    that relied on `dynamic` becomes a compile-time error. For example, the
-    result of a function with no declared return type can't be used, a block
-    body of such a function can't contain `return e;`, and an `async` function
-    with no declared return type can't be awaited.
-*   Local variable declarations with no type and no initializer become
-    compile-time errors.
+*   Variables with no type and no initializer, and parameters with no type and
+    nothing to infer one from, become compile-time errors.
+*   Omitted return types that can't be inferred (other than those of recursive
+    local functions, which become errors) change from `dynamic` to
+    `void` (or `Object?`, for getters and operators), so code that relied on
+    `dynamic` becomes a compile-time error. For example, the result of a
+    function with no declared return type can't be used, a block body of such
+    a function can't contain `return e;`, and an `async` function with no
+    declared return type can't be awaited.
+*   Untyped variables whose initializer has type `Null` (as in
+    `var x = null;`) change from `dynamic` to `Null`, so assigning any other
+    value to them becomes a compile-time error.
 *   Untyped optional parameters with a default value change from `dynamic` to
     the default value's type, so code that relied on `dynamic` (for example,
     assigning a `String` to a parameter whose default is `0`) becomes a
-    compile-time error.
-*   Recursive local functions with no declared return type now return `void`,
-    so code that uses the results of their recursive calls becomes a
-    compile-time error.
+    compile-time error. If the default value has type `Null`, the parameter's
+    type becomes `Null`, so passing any other argument becomes a compile-time
+    error.
+*   Recursive local functions with no declared return type become
+    compile-time errors.
+*   Invoking an expression whose static type is `Function` becomes a
+    compile-time error (see [Invoking `Function`](#invoking-function)).
 
 Some specific cases are worth calling out:
 
@@ -881,19 +1198,29 @@ Some specific cases are worth calling out:
     The migration (see [Migration](#migration)) preserves the old behavior,
     since it makes the `dynamic` explicit.
 
+    Similarly, an extension that declares a member named `call` and applies
+    to `Function` (for example, an extension on `Object`) never applies to a
+    receiver of type `Function` today, but does with this feature (see
+    [Invoking `Function`](#invoking-function)). So invoking a `Function`
+    could silently start invoking the extension's `call` instead of
+    performing a dynamic invocation. The migration prevents this too, since
+    it casts such invocations to `dynamic`. Extensions declaring `call` on
+    `Function`, `Object`, or `Object?` are expected to be very rare.
+
 *   **Error handlers taking `Function`.** The parameter of `Future.catchError`,
     the `onError` parameter of `Future.then`, and the `onError` parameter of
     `Stream.listen`
     are declared with type `Function`, because a handler may take either one
     argument or two. So a handler like `future.catchError((e) { ... })` has no
-    context for its parameter types, and its parameters get type `Object?`.
-    That still works at runtime, since a function taking `Object?` accepts any
-    error object, but the handler body becomes an error if it uses `e`
-    dynamically (as in `e.message`) or uses a stack trace parameter `s` as a
-    `StackTrace`. The parameters then need to be typed, as in
-    `(FormatException e) { ... }` or `(Object e, StackTrace s) { ... }`. This
-    pattern is common, so it's likely to be a significant source of errors
-    from the parameter rule.
+    context for its parameter types, and its untyped parameters become errors
+    (unless they're named `_`).
+    They need to be typed, as in `(FormatException e) { ... }` or
+    `(Object e, StackTrace s) { ... }`. This pattern is common, so it's likely
+    to be a significant source of errors from the parameter rule.
+*   **Primary constructors.** A declaring parameter with no type annotation, no
+    type from override inference, and no default value becomes an error, even
+    though today it has type `Object?` rather than `dynamic`. One whose default
+    value is `null` gets type `Null`, where today it has type `Object?`.
 *   **`main`.** `main() {}` and `main() async {}` now have return type `void`.
     Code that uses the result of calling `main` breaks. In particular, test
     runners sometimes write `await other_test.main();`, which becomes an error
@@ -933,13 +1260,16 @@ Some specific cases are worth calling out:
 The intended migration is `dart migrate`, which enables a set of lints and
 applies their quick fixes *before* the project's language version is bumped.
 Each lint runs under the old language version and finds the places where
-inference *will* behave differently once the feature is enabled; each fix makes
-the old behavior explicit, usually by inserting `dynamic`. After that, bumping
-the language version changes nothing.
+inference (or, for invocations of `Function`, invocation) *will* behave
+differently once the feature is enabled; each fix makes the old behavior
+explicit, usually by inserting `dynamic`. After that, bumping the language
+version changes nothing.
 
 Under this approach, a site where the feature reports an error costs the same
-to migrate as a site where it changes a type to `Object?` or `void`: both are
-fixed by writing `dynamic`.
+to migrate as a site where it changes a type (to `Object?`, `void`, `Null`,
+or a default value's type): both are fixed by writing the type the
+declaration has today (usually `dynamic`, but `Object?` for an untyped
+declaring parameter of a primary constructor).
 
 The migration uses a new set of lints, written for this purpose, rather than
 the existing diagnostics that detect similar cases (listed in the table below
@@ -958,27 +1288,34 @@ both change meaning under this feature.
 | Object patterns with an unconstrained type argument (`case Foo(:var x):`) | none | `Foo` → `Foo<dynamic>` |
 | Unconstrained generic inference, empty collection literals | `inference_failure_on_function_invocation`, `inference_failure_on_generic_invocation`, `inference_failure_on_instance_creation`, `inference_failure_on_collection_literal` | add explicit type arguments |
 | Variables with no type and no initializer | `inference_failure_on_uninitialized_variable` | add `dynamic` |
-| Untyped parameters (other than declaring parameters with no default value, which already have type `Object?`) | `inference_failure_on_untyped_parameter` (note: the lint currently skips unused parameters) | add `dynamic` |
+| Untyped parameters (other than declaring parameters) | `inference_failure_on_untyped_parameter` (note: the lint currently skips unused parameters) | add `dynamic` |
 | Untyped optional parameters with a default value (other than declaring parameters) | `inference_failure_on_untyped_parameter` | add `dynamic` |
+| Untyped declaring parameters of primary constructors with no default value, or with a default value of type `Null` | none | add `Object?` (their current type) |
 | Omitted return types | `inference_failure_on_function_return_type` | add `dynamic` |
 | `var x = null;` | none | `dynamic x = null;` |
 | Extra optional closure parameters | none | add `dynamic` |
-| Recursive local functions | none for local functions | add a `dynamic` return type |
+| Recursive local functions | none for local functions | add the return type the function has today (inferred from its body, with the recursive calls typed as `dynamic`) |
 | Greatest closure (function literal returns) | none | add explicit types |
 | Generators with no `yield` (function literals and local functions) | none | local functions: add a return type such as `Iterable<dynamic>`; function literals can't declare a return type, so they need an explicit context type or manual attention |
+| Invocations of an expression whose static type is `Function` bounded (including type variables bounded by `Function`, invocations through `call`, and tear-offs of `call`), and object patterns that read `call` from a `Function` bounded type | `avoid_dynamic_calls` (which also flags invocations of `dynamic`) | invocations: add `as dynamic`, as in `(f as dynamic)(args)`, or `(f as dynamic)?.call(args)` to keep null-shorting (see below for a better fix); tear-offs of `f.call` or `f?.call`: remove `.call` or `?.call`, which gives the same value and static type; object patterns such as `Function(:var call)`: manual attention (for example, bind the matched value itself) |
 
 None of the existing diagnostics has a quick fix today, so all the fixes need
 to be written. Fixes that would insert `Object?` (which some existing tools do
 when adding a type annotation) aren't semantics-preserving where the current
 type is `dynamic`; the migration must insert `dynamic` there.
 
-Two cases don't need migration:
+Three cases don't need migration, or can't be migrated:
 
 *   The greatest-closure change for conditional expressions, `??`, and `??=`
     only changes what the CFE does. The analyzer already uses `Object?`, so any
     affected code already shows an analyzer error.
 *   The element type of a generator declared to return a supertype of `Object`
     can't be observed at compile time; only the reified type argument changes.
+*   The type arguments filled in for a dynamic invocation of a generic function
+    declared in the library (see [Runtime semantics](#runtime-semantics)) can
+    only be observed at runtime. Preserving them would mean changing the
+    function's declared bounds (for example, to `extends dynamic`), which
+    would change its API, so the migration leaves them alone.
 
 As indicated in the table above, one case can't always be migrated
 mechanically: a generator function literal with no `yield`, such as
@@ -1013,6 +1350,22 @@ Some fixes can do better than inserting `dynamic`:
         a value, when `T` isn't nullable) becomes a compile-time error.
     *   The `onError` parameters of `Future.then` and `Stream.listen` have no
         equivalent.
+*   **Invocations of `Function`:** instead of inserting `as dynamic`, a fix can
+    change the `Function`-typed declaration's type to a specific function
+    type, when it can verify that the change preserves the program's
+    behavior. That requires that:
+    *   the declaration is only visible in the library (usually a local
+        variable or a private declaration);
+    *   every value that can flow into it has a more specific function type,
+        and every use of it is compatible with that type; and
+    *   the change doesn't affect any other inferred or reified type in the
+        library. For example, if the value is put into a list literal with no
+        context type, the list's reified type argument would change, so the
+        fix must either leave the declaration alone or also give the list an
+        explicit type argument.
+
+    In a sample of Google's internal code, the first two conditions held for
+    about a third of the sites where a specific function type would fit.
 
 Inserting `dynamic` everywhere is conservative. In many places, changing a
 type from `dynamic` to `Object?` would make no difference (for example, a raw
@@ -1065,24 +1418,32 @@ return types, field and top-level variable types, supertypes, type parameter
 bounds, and typedefs), including types that are inferred for public
 declarations (such as a public `var items = [];`). Inside the library (in
 function bodies, local variables, and private declarations), types would be
-allowed to change from `dynamic` to `Object?` or `void`, and the developer
-would take responsibility for checking and fixing the effects of those
-changes. This protects against the most expensive mistake, silently changing a
-type that other libraries see, while avoiding most of the churn of inserting
-`dynamic` everywhere. Open questions for this mode include whether the unit
-of migration is the library or the package (declarations in a package's
-`lib/src/` that aren't exported are only visible within the package), and how
-to warn about places inside the library whose meaning changes without a
-compile-time error (such as the extension members case in
+allowed to change from `dynamic` to `Object?`, `void`, `Null`, or a default
+value's type, and the developer would take responsibility for checking and
+fixing the effects of those changes. (Untyped variables and parameters inside
+the library whose types can't be determined, and recursive local functions
+with no declared return type, would still need types written, since they
+become errors.) This protects against the most expensive mistake,
+silently changing a type that other libraries see, while avoiding most of the
+churn of inserting `dynamic` everywhere. Open questions for this mode include
+whether the unit of migration is the library or the package (declarations in a
+package's `lib/src/` that aren't exported are only visible within the
+package), and how to warn about places inside the library whose meaning
+changes without a compile-time error (such as the extension members case in
 [Compatibility](#compatibility)).
 
 If an author bumps a library's language version without running the
-migration, the types of its declarations can change silently. Because
-declarations whose types can't be determined get default types (`Object?` or
-`void`) rather than becoming errors, most of the library may still compile,
-while code in other libraries that relied on `dynamic` breaks, or silently
-changes behavior (see the extension members case in
-[Compatibility](#compatibility)).
+migration, most untyped variables and parameters, and recursive local
+functions with no declared return type, become errors, which point to the
+places that need attention. But the other changes don't necessarily
+cause errors in the library itself: raw types and other invented type
+arguments becoming `Object?`; omitted return types becoming `void` or
+`Object?`; untyped variables whose initializer has type `Null`, and untyped
+optional parameters with a default value, getting the type of the initializer
+or default value; and untyped `_` parameters becoming `Object?`.
+The types of its declarations can change silently, while code in other
+libraries that relied on `dynamic` breaks, or silently changes behavior (see
+the extension members case in [Compatibility](#compatibility)).
 
 ## Tooling
 
@@ -1091,9 +1452,10 @@ changes behavior (see the extension members case in
 *   **Analyzer options.** The `strict-raw-types` and `strict-inference`
     analyzer modes flag places where Dart invents `dynamic`. In a library where
     the feature is enabled, those places don't exist: a raw type or an
-    unconstrained type argument means `Object?`, and a declaration whose type
-    can't be determined gets a default type (or, for a local variable
-    declaration with no type and no initializer, it is a compile-time error).
+    unconstrained type argument means `Object?`, an untyped variable or
+    parameter whose type can't be determined is a compile-time error, and an
+    omitted return type gets a default type (or, for a recursive local
+    function, is a compile-time error).
     So in such a library, the analyzer shouldn't report the diagnostics
     associated with these modes (`strict_raw_type` and the
     `inference_failure_on_*` diagnostics), even if the modes are enabled in
@@ -1117,11 +1479,17 @@ changes behavior (see the extension members case in
     files in the ecosystem have been cleaned up, `strict-raw-types` and
     `strict-inference` can be deprecated.
 *   **`avoid_init_to_null`.** This lint flags `var x = null;` and suggests
-    removing `= null`. With the feature enabled, that would turn a valid local
-    variable declaration into an error, so the lint shouldn't fire on local
-    `var` declarations with no type annotation when the feature is enabled.
-    *(For a top-level variable or field with no type annotation, removing
-    `= null` doesn't change its type, which is `Object?` either way.)*
+    removing `= null`. With the feature enabled, that would turn a declaration
+    of type `Null` into an error (for a variable, or for an optional parameter
+    whose default value is `null`), or, for a parameter named `_` (as in
+    `void f([_ = null]) {}`), change its type from `Null` to `Object?`. So the
+    lint shouldn't fire on declarations with no type annotation when the
+    feature is enabled, unless their type comes from somewhere other than the
+    initializer or default value (override inference, or a function literal's
+    context), in which case removing `= null` doesn't change it. *A better fix
+    for such a declaration may be to replace `var` with a type, or to remove
+    `= null` and add a type; this is to be investigated during
+    implementation.*
 *   **Implementation notes.**
     *   The shared front-end code passes a `topType` parameter when computing
         greatest closures, solely so that the analyzer and the CFE can use
@@ -1170,6 +1538,14 @@ the specification as it's implemented today.
 *   "Overview": the statement that omitted type annotations are "generally
     filled in with the type `dynamic`" predates instantiate to bound and type
     inference, and should be updated to describe them instead.
+*   "Combined Member Signatures" (and the null safety specification's
+    corresponding section): the specifications don't say what instantiate to
+    bound gives for the type parameters of a combined member signature (see
+    [Combined member signatures](#combined-member-signatures)). For libraries
+    without this feature, the behavior of the implementations should be
+    specified ([language#4876][]).
+
+[language#4876]: https://github.com/dart-lang/language/issues/4876
 
 The following items in the language specification need to change to match the
 new behavior:
@@ -1184,31 +1560,42 @@ new behavior:
     cover a literal with no elements. These sections should say that such a
     literal gets `Object?` type arguments (or defer to generic inference and
     instantiate to bound, which gives the same result).
+*   "Binding Actuals to Formals", "Ordinary Invocation", and "Getter Access and
+    Method Extraction": the rules that treat a `Function` bounded receiver like
+    `dynamic` for invocations and for `call` should apply only in libraries
+    without the feature (see [Invoking `Function`](#invoking-function)).
+*   "Applicability of an Extension" and "The call Member of an Extension": the
+    rules that consider `Function` to have a member named `call` should apply
+    only in libraries without the feature. (Both say "the type `Function`",
+    but the implementations treat a type variable bounded by `Function` the
+    same way; with the feature, neither has a member named `call`.)
 
 The type inference specification (`resources/type-system/inference.md`) needs
 these updates to match:
 
 *   The rules that give `dynamic` to untyped function literal parameters with
     no context, or with no corresponding parameter in the context, should
-    follow [Parameters](#parameters).
+    follow [Parameters](#parameters) (usually making them errors).
 *   The rule that gives `dynamic` to a parameter with no corresponding
     parameter in the combined member signature should follow
     [Parameters](#parameters).
 *   The rule that gives `dynamic` to an untyped variable with no initializer
-    should make it an error for a local variable declaration, and give
-    `Object?` otherwise (see [Variables](#variables)).
-*   The rule for a variable whose initializer has type `Null` should give
-    `Object?`. (It currently says "a subtype of `Null`", which would include
-    `Never`, although the implementations only apply the rule to `Null`.)
+    should make it an error, unless override inference provides a type (see
+    [Variables](#variables)).
+*   The rule for a variable whose initializer has type `Null` should be
+    removed, so that such a variable gets type `Null`. (It currently says "a
+    subtype of `Null`", which would include `Never`, although the
+    implementations only apply the rule to `Null`.)
 *   The rule that gives `dynamic` to omitted return types should give `void`,
     or `Object?` for getters and operators other than `[]=` (see
     [Return types](#return-types)).
 *   It should describe inferring an untyped optional parameter's type from its
-    default value, and giving any other untyped parameter with no other source
-    of a type the type `Object?`.
+    default value, giving an untyped `_` parameter (other than a declaring
+    parameter) with no other source of a type the type `Object?`, and making
+    any other untyped parameter with no other source of a type an error.
 *   Its description of recursive local functions should say that the rule in
-    [Recursive local functions](#recursive-local-functions) applies, giving
-    return type `void`.
+    [Recursive local functions](#recursive-local-functions) applies, making
+    it a compile-time error when the function has no declared return type.
 *   Its rule for the initial value of `T` when computing the actual returned
     type of a block body sets `T` to `Null` if the end of the block is
     reachable, without excluding generators. For a `sync*` or `async*`
@@ -1222,6 +1609,13 @@ these updates to match:
     covers an `e` whose type has `Iterable<E>` (or `Stream<E>`) as a
     superinterface. It should say that an `e` of type `dynamic` contributes
     `dynamic`, and an `e` of type `Never` contributes `Never`.
+
+The [primary constructors][] feature specification gives an untyped
+declaring parameter type `Object?` when it has no default value, or when its
+default value has type `Null`. With this feature enabled, the first becomes an
+error and the second gets type `Null` (see [Parameters](#parameters)), so that
+specification's rules should note that they apply only to libraries where this
+feature isn't enabled.
 
 ## Possible extensions
 
@@ -1248,7 +1642,7 @@ supertypes. An extension could limit override inference to members marked with
 an `override` keyword, as proposed in [language#1610][] (see
 `working/1610 - override/proposal.md`). A member without the keyword would then
 fall under this proposal's rules for declarations without a type, so in
-`void m(x) {}` above, `x` would have type `Object?`, whereas in
+`void m(x) {}` above, `x` would be an error, whereas in
 `override void m(x) {}`, `x` would have type `int`.
 
 [language#1610]: https://github.com/dart-lang/language/issues/1610
@@ -1346,23 +1740,6 @@ Considerations:
 *   **Breakage measurements.** How much code does each part of this change
     affect? Counts should be attributed to root causes rather than raw
     diagnostics, and the error handler case should be counted separately.
-*   **Variables initialized with `null`.** Under this proposal,
-    `var x = null;` gives `x` the type `Object?`, while `var x;` is an error
-    if `x` is a local variable. Should a local variable whose initializer has
-    type `Null` (and no type annotation) be an error too? One argument for
-    `Object?` is consistency with parameters: an untyped optional parameter
-    whose default value is `null` gets type `Object?`, as an optional
-    declaring parameter of a primary constructor with default value `null`
-    already does. Such local variables appear to be rare in practice.
-*   **Top-level variables and fields with no type and no initializer.** This
-    proposal gives them type `Object?`, as it does for parameters. Should they
-    be errors instead, like local variables, so that the error is reported at
-    the declaration? (For a field initialized by a constructor, as in
-    `class C { var x; C(this.x); }`, `Object?` matches the type a declaring
-    parameter of a primary constructor gives its field, as in
-    `class C(var x);`.) A measurement of how often such declarations occur,
-    and of how often `Object?` would cause errors elsewhere, would help
-    answer this.
 *   **Augmentations and type inference.** This proposal assumes that
     augmentations are merged before type inference fills in the omitted types
     of the introductory declaration (as described in the augmentations
@@ -1372,41 +1749,6 @@ Considerations:
     declarations must then match it. Which model is intended, and what does
     it imply for parameters, fields, and top-level variables whose types are
     omitted?
-*   **Least upper bounds that produce `Function`.** When the least upper bound
-    of two function types with different shapes (different numbers of
-    positional parameters, or different named parameters) is computed, the
-    result is `Function`. An invocation of an expression whose static type is
-    `Function` isn't checked at compile time; its arguments are only checked
-    at runtime, just as for `dynamic`. So inference can invent this kind of
-    dynamic behavior even though nothing in the program asks for it:
-
-    ```dart
-    void f(bool b) {
-      var g = b ? (int x) => x : () => '';  // g has type Function.
-      g(1, 2, 3);  // Accepted at compile time; throws at runtime.
-    }
-    ```
-
-    One possible fix is for the least upper bound of two such function types
-    to be `Object` instead of `Function`. That would be a breaking change of
-    its own: code that invokes the result of such an expression, or passes it
-    where a `Function` is expected, would break. In a large internal codebase,
-    only a handful of sites rely on such a least upper bound being callable.
-    Should this feature include that change?
-
-    Another possible fix is to keep the least upper bound as it is, but stop
-    allowing dynamic invocation of an expression whose static type is
-    `Function`, so that invoking it requires a cast such as `as dynamic`.
-    `Function` would remain the supertype of all function types. That would
-    also cover code that declares a type as `Function` explicitly, so it would
-    probably be considerably more breaking, and it would need to be measured.
-
-    *The analogous case for records doesn't have this problem. The least upper
-    bound of two record types with different shapes is `Record`, but the only
-    members of `Record` are those of `Object`, so a value of static type
-    `Record` can't be invoked, and its fields can't be accessed without a
-    cast. A record literal whose context type is `Record` is inferred the same
-    way as one with no context type.*
 *   **Normalizing `dynamic` and `Object?` at runtime.** Should `Type` objects
     for types that differ only in `dynamic` versus `Object?` be equal, so that,
     for example, the `Type` objects for `List<dynamic>` and `List<Object?>` are
@@ -1429,8 +1771,63 @@ Considerations:
     preserving their current types, or should some of these declarations be
     changed alongside this feature (for example, to `Future<void>`, or to
     return `Object?`), each of which would be a breaking change of its own?
+    *(Separately, some core library code invokes `Function`-typed values
+    internally; for example, `dart:async` invokes the error handlers passed
+    to `Future.catchError` and `Stream.listen`. Those invocations will need
+    casts when the core libraries are opted in, but that's internal to the
+    core libraries and doesn't affect users.)*
 
 ## Changelog
+
+### 1.6
+
+-   Specify that instantiate to bound follows the language version of the
+    library containing the code that needs it, not the library declaring
+    the type parameters, and that a dynamic invocation follows the
+    declaring library.
+-   Specify instantiate to bound for the type parameters of combined member
+    signatures, and add the missing pre-feature specification of them to
+    Specification cleanups.
+-   Note in Language versioning and Migration that opting a library in can
+    change the type arguments filled in for dynamic invocations of its
+    generic functions.
+-   Make invoking an expression whose static type is `Function` (including
+    through `call`, and tearing off `call`) a compile-time error, as if
+    `Function` had no `call` method; an extension's `call` member can then
+    apply to it. Update Motivation, Overview, Language versioning,
+    Compatibility, Migration, and Specification cleanups to match.
+-   Remove the open question about least upper bounds that produce
+    `Function`, which this resolves.
+
+### 1.5
+
+-   Make variables and parameters whose types can't be determined
+    compile-time errors, rather than giving them type `Object?`. This
+    covers top-level variables and fields with no type and no initializer
+    (as well as local variables, as before), and parameters with no type
+    and nothing to infer one from, including declaring parameters of
+    primary constructors. Untyped parameters named `_` (other than
+    declaring parameters) still get type `Object?`.
+-   Give a variable whose initializer has type `Null`, and an untyped
+    optional parameter whose default value has type `Null`, type `Null`
+    instead of `Object?`.
+-   Keep `void` (or `Object?` for getters and operators) as the default
+    for omitted return types (other than those of recursive local
+    functions; see below).
+-   Make a local function with no declared return type whose body refers
+    to the function itself a compile-time error, rather than giving it
+    return type `void`, for consistency with function literals used as
+    initializers (whose types can't depend on themselves) and to avoid a
+    recursive call silently changing a local function's return type.
+-   Update Overview, Compatibility, Migration, Tooling, and Specification
+    cleanups to match, and add data from open-source code and Google's
+    internal codebase to the rationale for parameters and fields.
+-   Remove the open questions about variables initialized with `null`
+    and about top-level variables and fields with no type and no
+    initializer, which have been resolved.
+-   Expand the open question about least upper bounds that produce
+    `Function`, describing the order dependence when one of the types is
+    `Function`, making `Function` non-callable, and a warning alternative.
 
 ### 1.4
 
