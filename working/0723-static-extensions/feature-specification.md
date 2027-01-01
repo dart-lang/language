@@ -4,7 +4,7 @@ Authors: Erik Ernst, Leaf Petersen
 
 Status: Draft
 
-Version: 1.3
+Version: 1.4
 
 Experiment flag: static-extensions
 
@@ -466,16 +466,26 @@ the type parameters of the extension in which it is declared
 (including their bounds) and whose return type is the on-type of the
 extension (which may contain references to said type parameters).*
 
-It is a compile-time error to declare a constructor in an extension
-whose on-type is not regular-bounded, assuming that the type arguments
-substituted for the type parameters declared by the extension satisfy
-the bounds on the parameters.
+It is a compile-time error to declare a constructor in an extension if
+either the on-type or its transitive alias expansion is not
+regular-bounded, assuming that the type arguments substituted for the
+type parameters declared by the extension satisfy the bounds on the
+parameters.
 
 *There is nothing semantically problematic with such a constructor.
 The semantic generic method to which it corresponds is well-defined
 and statically valid.  However, constructors on classes can be assumed
 to produce regular-bounded types, and so it seems reasonable to impose
 the same discipline on constructors added via extensions.*
+
+*The on-type is checked both as written and after type alias
+expansion, because neither check implies the other.  For example,
+assume the declarations `class A<T extends A<T>> {}`,
+`typedef Id<T> = T;`, and `typedef B<T extends num> = List<T>;`.  The
+on-type `Id<A<dynamic>>` is regular-bounded, but its transitive alias
+expansion `A<dynamic>` is not.  The on-type `B<dynamic>` is not
+regular-bounded, even though its transitive alias expansion
+`List<dynamic>` is.*
 
 It is a compile-time error if an extension declares a constructor
 which is generative. *These constructors are only supported inside the
@@ -1102,6 +1112,11 @@ described above.
 
 
 ### Changelog
+
+1.4 - Dec 29, 2026
+
+* Require the on-type of an extension that declares a constructor to
+  be regular-bounded both before and after type alias expansion.
 
 1.3 - Oct 15, 2025
 
