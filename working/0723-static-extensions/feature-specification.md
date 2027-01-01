@@ -4,7 +4,7 @@ Authors: Erik Ernst, Leaf Petersen
 
 Status: Draft
 
-Version: 1.3
+Version: 1.4
 
 Experiment flag: static-extensions
 
@@ -617,13 +617,12 @@ considered to be a reference to `name`:
     absent and where `name` may be `new`.  
   - `C<TypeArguments>(arguments)` where `<TypeArguments>` may be
     absent and where `name` is considered to be `new`.
+  - Either of these prefixed by `new` or `const`. 
 
-Similarly a constructor tearoff of any of the following forms is
+Similarly a constructor tearoff of the following form is
 considered to be a reference to `name`:
   - `C<TypeArguments>.name` where `<TypeArguments>` may be
-    absent and where `name` may be `new`.  
-  - `C<TypeArguments>` where `<TypeArguments>` may be absent and where
-    `name` is considered to be `new`.  
+    absent and where `name` may be `new`.
 	
 In any of these cases, assume that `C` denotes a type introducing
 membered declaration _D_ (where `C` may include an import
@@ -635,7 +634,8 @@ that declare a constructor with **uniform base constructor name**
 `name` or a static member with basename `name`.
 
 A compile-time error occurs if _M_ includes extensions with constructors as
-well as static members.
+well as static members, or if _M_ only includes static members and the form
+is prefixe by `const` or `new`.
 
 Otherwise, if _M_ only includes static members then this is not an
 instance creation expression, it is a static member invocation or
@@ -1102,6 +1102,11 @@ described above.
 
 
 ### Changelog
+
+1.4 - Jan 1, 2027
+
+* Remove incorrect reference to `C<TypeArgs>` being a constructor
+  tear-off form.
 
 1.3 - Oct 15, 2025
 
